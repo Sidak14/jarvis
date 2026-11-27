@@ -9,22 +9,22 @@ export interface Light {
   /** The Home Assistant switch entity. */
   entity: string;
   icon: LightIcon;
-  /** Also shown on the home screen (the Lights page shows every light). */
+  /** One of the eight shown first on the home screen. The rest follow, scrolling sideways; the Lights page lists every light. */
   home: boolean;
   /** Shown but can't be switched from here. */
   locked?: boolean;
 }
 
 export const ALL_LIGHTS: Light[] = [
-  // `home`: also on the home screen. Everything is on the Lights page.
+  // `home`: among the first eight on the home screen. Everything else can be scrolled to there, and is on the Lights page.
   { id: "chandelier", name: "Chandelier", entity: "switch.shellyswitch25_c8c9a375a239_channel_1", icon: "bulb", home: true },
   { id: "chandelier-down", name: "Chandelier Down Lights", entity: "switch.shellyswitch25_c8c9a375a239_channel_2", icon: "bulb", home: false },
   { id: "khanda", name: "Khanda Light", entity: "switch.shellyswitch25_c8c9a37a653a_channel_1", icon: "khanda", home: true },
   { id: "entrance", name: "Entrance Lights", entity: "switch.shellyswitch25_c8c9a375c8b2_channel_2", icon: "bulb", home: false },
   { id: "side-lights", name: "Side Lights", entity: "switch.shellyswitch25_c8c9a375c8b2_channel_1", icon: "bulb", home: false },
   { id: "butlers-pantry", name: "Butler's Pantry", entity: "switch.shelly1pm_34945471a117", icon: "bulb", home: true },
-  { id: "driveway", name: "Driveway lights", entity: "switch.shelly1pm_34945471ad19", icon: "bulb", home: true },
-  { id: "frontyard-bottom", name: "Frontyard Bottom Lights", entity: "switch.shelly1pm_34945472b313", icon: "bulb", home: false },
+  { id: "driveway", name: "Driveway lights", entity: "switch.shelly1pm_34945471ad19", icon: "bulb", home: false },
+  { id: "frontyard-bottom", name: "Frontyard Bottom Lights", entity: "switch.shelly1pm_34945472b313", icon: "bulb", home: true },
   { id: "garage", name: "Garage", entity: "switch.shellyswitch25_c45bbe6bd1ee_channel_2", icon: "bulb", home: false },
   { id: "side-garage", name: "Side Garage", entity: "switch.shellyswitch25_c45bbe6bd1ee_channel_1", icon: "bulb", home: false },
   { id: "courtyard", name: "Courtyard Lights", entity: "switch.courtyard_lights", icon: "bulb", home: true },
@@ -35,8 +35,8 @@ export const ALL_LIGHTS: Light[] = [
   { id: "frontyard-top", name: "Frontyard Top Lights", entity: "switch.shellyswitch25_c8c9a37a653a_channel_2", icon: "bulb", home: false, locked: true },
 ];
 
-/** The lights on the home screen. */
-export const LIGHTS: Light[] = ALL_LIGHTS.filter((l) => l.home);
+/** The lights on the home screen: the chosen eight first, then every other light you can switch (scroll sideways). */
+export const LIGHTS: Light[] = [...ALL_LIGHTS.filter((l) => l.home), ...ALL_LIGHTS.filter((l) => !l.home && !l.locked)];
 
 /**
  * Switching these on trips the main circuit (Frontyard Top Lights, Shelly 156 channel 2). They are not in LIGHTS and

@@ -293,7 +293,8 @@ describe("home screen routes", () => {
     const res = await make().app.request("/", { headers: IN });
     const html = await res.text();
     assert.doesNotMatch(html, /Enter code/);
-    for (const l of LIGHTS) assert.ok(!html.includes(l.name), `${l.name} is in the page`);
+    // "Garage" is also the garage door card's title, so it is the one name that may appear.
+    for (const l of LIGHTS.filter((l) => l.name !== "Garage")) assert.ok(!html.includes(l.name), `${l.name} is in the page`);
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     assert.match(res.headers.get("content-security-policy") ?? "", /default-src 'self'/);

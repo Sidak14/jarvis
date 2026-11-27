@@ -69,6 +69,8 @@ button { font-family: inherit; cursor: pointer; color: inherit; } /* (no .home h
 .lights { height: 44rem; flex: none; padding: 2rem 2.4rem 2.4rem; display: flex; flex-direction: column; }
 .lights .label { margin-bottom: 1.4rem; }
 .lights-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, minmax(16rem, 1fr)); grid-gap: 1.4rem; }
+/* Home screen: two rows that fill sideways. Four columns show and a bit of the fifth peeks out, so it is clear there are more. */
+.lights .lights-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: calc((100% - 4.2rem) / 4.25); overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; padding-bottom: 0.4rem; }
 .light { min-width: 0; min-height: 0; padding: 1.4rem 1.6rem; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; border-radius: 2.2rem; border: 0.15rem solid #2c3038; background: #1e2229; color: #e6e2d8; }
 .light:active { background: #262b34; }
 .light[data-state="on"] { border-color: #f2b84b; background: #3b2f16; color: #fff3d6; box-shadow: 0 0 3rem rgba(242, 184, 75, 0.2); }
