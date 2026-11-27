@@ -1,0 +1,25 @@
+# Frontyard bottom lights: on at sunset, off 30 minutes before sunrise, every day.
+# (Never use the Frontyard TOP lights here: switching them on trips the main circuit.)
+# To change it, edit the offset below, run ./ha.sh check-config, then ./ha.sh reload automation.
+
+automation:
+  - id: frontyard_bottom_on_at_sunset
+    alias: Frontyard bottom lights on at sunset
+    triggers:
+      - trigger: sun
+        event: sunset
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.shelly1pm_34945472b313
+
+  - id: frontyard_bottom_off_before_sunrise
+    alias: Frontyard bottom lights off 30 minutes before sunrise
+    triggers:
+      - trigger: sun
+        event: sunrise
+        offset: "-00:30:00"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.shelly1pm_34945472b313
