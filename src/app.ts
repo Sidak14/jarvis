@@ -5,6 +5,7 @@ import { db } from "./db";
 import { isHomeNetworkRequest } from "./fridge/access";
 import { homeRoutes } from "./fridge/routes";
 import { gmailRoutes } from "./gmail/routes";
+import { invitesRoutes } from "./invites/routes";
 import { haWebhookRoutes } from "./jobs/voice";
 import { voiceRoutes } from "./voice/routes";
 import { calendarRoutes, plansRoutes } from "./plans/routes";
@@ -53,6 +54,8 @@ app.route("/spotify", spotifyRoutes);
 app.route("/gmail", gmailRoutes);
 app.route("/plans", plansRoutes);
 app.route("/calendar", calendarRoutes);
+// A temporary guest list (its own page, not part of the dashboard).
+app.route("/invites", invitesRoutes);
 // The home screen for the kitchen fridge (lights, garage, busy times). It checks who is asking itself (see fridge/access.ts).
 app.route("/dashboard", homeRoutes);
 app.get("/dashboard/", (c) => c.redirect("/dashboard"));
