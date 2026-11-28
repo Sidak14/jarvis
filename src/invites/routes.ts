@@ -8,7 +8,7 @@ export const invitesRoutes = new Hono();
 
 invitesRoutes.get("/", dashboardAccess, (c) => {
   c.header("Cache-Control", "no-store");
-  return c.html(invitesPage(db));
+  return c.html(invitesPage(db, new Date()));
 });
 
 invitesRoutes.post("/set", dashboardAccess, async (c) => {

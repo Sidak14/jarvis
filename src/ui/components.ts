@@ -146,7 +146,7 @@ export function BarList(items: { label: string; value: number; text: Part }[]): 
 }
 
 // ---- The page shell
-export type NavKey = "overview" | "expenses" | "plans" | "spotify" | "invoices" | "jobs" | "calls" | "home" | "dashboard";
+export type NavKey = "overview" | "expenses" | "plans" | "spotify" | "invoices" | "jobs" | "calls" | "home" | "invites" | "dashboard";
 const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "overview", label: "Overview", href: "/" },
   { key: "expenses", label: "Expenses", href: "/expenses" },
@@ -156,6 +156,7 @@ const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "jobs", label: "Jobs", href: "/jobs" },
   { key: "calls", label: "Calls", href: "/calls" },
   { key: "home", label: "Home Assistant", href: "/home-assistant" },
+  { key: "invites", label: "Invites", href: "/invites" },
   { key: "dashboard", label: "Dashboard", href: "/dashboard" },
 ];
 

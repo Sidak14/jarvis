@@ -44,9 +44,10 @@ describe("guest list", () => {
   it("the page lists everyone with the saved ticks and the totals", () => {
     const db = fresh();
     setTick(db, "Aadi Chaabra", "coming", true);
-    const html = invitesPage(db);
-    for (const n of allNames()) assert.ok(html.includes(`>${n}<`), n);
-    assert.match(html, /data-name="Aadi Chaabra" data-field="coming" checked/);
-    assert.match(html, /<b id="t-people">1<\/b>/);
+    const html = invitesPage(db, new Date());
+    for (const n of allNames()) assert.ok(html.includes(`<td>${n}</td>`), n);
+    assert.match(html, /aria-current="page">Invites</);
+    assert.match(html, /data-name="Aadi Chaabra" data-field="coming"[^>]* checked/);
+    assert.match(html, /data-total="people">1</);
   });
 });
