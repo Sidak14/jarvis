@@ -3,7 +3,8 @@ import { beforeEach, describe, it } from "node:test";
 import Database from "better-sqlite3";
 import { createLocationTables } from "./schema";
 import { applyLocation, currentLocation, parseLocation } from "./store";
-import { closeGarageAfterLeaving, openGarageOnArrival } from "./arrive";
+import { settings } from "../settings";
+import { arrivalMessage, closeGarageAfterLeaving, driveLightsOnArrival, openGarageOnArrival } from "./arrive";
 import { createLocationWebhook } from "./webhook";
 
 const T0 = new Date("2026-11-17T01:00:00Z");
@@ -92,6 +93,34 @@ describe("arriving home opens the garage", () => {
     const hook = createLocationWebhook({ db, person: "me", now: () => T0, onArriveHome: () => void n++ });
     for (const [place, event] of [["gym", "enter"], ["home", "leave"], ["home", "enter"]]) await hook({ body: { kind: "location", place, event }, rawText: "", log: () => {} });
     assert.equal(n, 1);
+  });
+});
+
+describe("arriving home turns the driveway lights on (Home Assistant decides if it is night)", () => {
+  it("runs the Home Assistant script and passes on what it did", async () => {
+    for (const result of ["on", "already on", "daytime", "offline"]) {
+      const asked: string[] = [];
+      assert.equal(await driveLightsOnArrival({ runScript: async (e: string) => (asked.push(e), result) } as never), result);
+      assert.deepEqual(asked, ["script.arrive_home_night_lights"]);
+    }
+    assert.equal(await driveLightsOnArrival({ runScript: async () => "something odd" } as never), "failed");
+    assert.equal(await driveLightsOnArrival({ runScript: async () => { throw new Error("down"); } } as never), "failed");
+  });
+  it("is a setting for each person: on for me, off for the others", () => {
+    assert.equal(settings.bool("location.lights_on_arrive.me"), true);
+    assert.equal(settings.bool("location.lights_on_arrive.mom"), false);
+    assert.equal(settings.bool("location.lights_on_arrive.sukhleen"), false);
+  });
+  it("the Telegram message says when the driveway lights are offline, and stays quiet otherwise", () => {
+    assert.equal(arrivalMessage("You're", "opened", "on"), "🏠 You're home: opening the garage.");
+    assert.equal(arrivalMessage("You're", "opened", "offline"), "🏠 You're home: opening the garage. The driveway lights are offline, so I left them.");
+    assert.equal(arrivalMessage("You're", "failed", "offline"), "🏠 You're home, but I couldn't open the garage. The driveway lights are offline, so I left them.");
+    assert.equal(arrivalMessage("You're", "already open", "offline"), "🏠 You're home. The driveway lights are offline, so I left them.");
+    assert.equal(arrivalMessage("You're", null, "offline"), "🏠 You're home. The driveway lights are offline, so I left them.");
+    assert.equal(arrivalMessage("You're", "opened", "failed"), "🏠 You're home: opening the garage. I couldn't check the driveway lights.");
+    assert.equal(arrivalMessage("You're", "already open", "on"), null);
+    assert.equal(arrivalMessage("You're", "already open", "daytime"), null);
+    assert.equal(arrivalMessage("You're", null, null), null);
   });
 });
 

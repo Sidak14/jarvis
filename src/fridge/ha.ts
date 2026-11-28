@@ -12,6 +12,8 @@ export interface HaClient {
   states(entities: string[]): Promise<Record<string, LightState>>;
   setSwitch(entity: string, on: boolean): Promise<void>;
   garage(): Promise<Garage>;
+  /** Run a Home Assistant script and return the one-word `result` it answers with ("" if it gives none). */
+  runScript(entity: string): Promise<string>;
   /** How long the door has been in its current state (open or closed), from the tilt sensor; null if unknown. */
   garageStateAgeMs(): Promise<number | null>;
   /** Press Open or Close. Home Assistant ignores it if the door is not in the right state or is already moving. */
@@ -54,6 +56,13 @@ export function haClient(baseUrl: string, token: string, fetchFn: FetchFn = fetc
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
+    },
+
+    async runScript(entity) {
+      const res = await fetchFn(`${base}/api/services/${entity.replace(".", "/")}?return_response`, { method: "POST", headers, body: "{}", signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
+      const body = (await res.json()) as { service_response?: { result?: unknown } };
+      return typeof body.service_response?.result === "string" ? body.service_response.result : "";
     },
 
     async garage() {

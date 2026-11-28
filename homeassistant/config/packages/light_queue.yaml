@@ -1,0 +1,89 @@
+# A queue of light commands, for lights that can drop off Wi-Fi.
+#
+# A timer (sunset, 10pm...) does not switch the light. It calls script.light_command, which puts "<light>:<on|off>" on the
+# queue and then runs the queue. If the light is reachable, its command runs at once. If it is offline the command stays in the
+# queue, and the moment the light comes back (state changes from unavailable) the queue runs again. Nothing polls: it only
+# reacts to timers and to a light coming back.
+#
+# Each light has at most ONE command in the queue. A new command for a light replaces the one waiting: "off" then "on" leaves
+# "on"; "on" then "on" is still one "on"; "on" then "off" leaves "off". And a command the light is already in (an "on" for a light
+# that is on) is just dropped when the queue runs. So a light that was offline for a whole on-then-off block comes back and
+# does nothing, and one that missed only the "on" comes back and goes on.
+#
+# The queue lives in input_text.light_queue, e.g. "frontyard:on,chandelier:off" (one per light). It survives restarts.
+#
+# To put another light on the queue: add it to `lights` below AND to the trigger list in the automation, then use
+# script.light_command from its timers. Never add the Frontyard Top Lights (switch.shellyswitch25_c8c9a37a653a_channel_2):
+# switching it on trips the main circuit.
+
+input_text:
+  light_queue:
+    name: Light command queue
+    icon: mdi:tray-full
+    max: 255
+
+script:
+  light_command:
+    alias: Light command (waits in the queue while the light is offline)
+    icon: mdi:tray-arrow-down
+    # One run at a time, so the queue is never changed by two runs at once.
+    mode: queued
+    max: 20
+    fields:
+      light:
+        description: A name from the list below (frontyard, chandelier, driveway). Leave empty to only run the queue.
+      command:
+        description: "on or off. Leave empty to only run the queue."
+    variables:
+      light: "{{ light | default('') }}"
+      command: "{{ command | default('') }}"
+      lights:
+        frontyard: switch.shelly1pm_34945472b313
+        chandelier: switch.shellyswitch25_c8c9a375a239_channel_1
+        driveway: switch.shelly1pm_34945471ad19
+    sequence:
+      # 1. Put the command on the queue, in place of any command already waiting for that light.
+      - if:
+          - condition: template
+            value_template: "{{ light in lights and command in ['on', 'off'] }}"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.light_queue }
+            data:
+              value: "{{ (states('input_text.light_queue').split(',') | reject('match', light ~ ':') | select('search', ':') | list + [light ~ ':' ~ command]) | join(',') }}"
+      # 2. Run the queue: for each light that is reachable and has a command waiting, take it out and do it.
+      - repeat:
+          for_each: "{{ lights.keys() | list }}"
+          sequence:
+            - variables:
+                entity: "{{ lights[repeat.item] }}"
+                mine: "{{ states('input_text.light_queue').split(',') | select('match', repeat.item ~ ':') | list }}"
+                wanted: "{{ mine[-1].split(':')[1] if mine | length > 0 else '' }}"
+            - if:
+                - condition: template
+                  value_template: "{{ wanted != '' and states(entity) not in ['unavailable', 'unknown'] }}"
+              then:
+                # Take it off the queue, then do it unless the light is already in that state.
+                - action: input_text.set_value
+                  target: { entity_id: input_text.light_queue }
+                  data:
+                    value: "{{ states('input_text.light_queue').split(',') | reject('match', repeat.item ~ ':') | select('search', ':') | list | join(',') }}"
+                - if:
+                    - condition: template
+                      value_template: "{{ states(entity) != wanted }}"
+                  then:
+                    - action: "switch.turn_{{ wanted }}"
+                      target: { entity_id: "{{ entity }}" }
+
+automation:
+  - id: light_queue_run_when_light_returns
+    alias: Light queue, run what is waiting when a light comes back
+    triggers:
+      - trigger: state
+        entity_id:
+          - switch.shelly1pm_34945472b313
+          - switch.shellyswitch25_c8c9a375a239_channel_1
+          - switch.shelly1pm_34945471ad19
+        from: unavailable
+    actions:
+      - action: script.light_command

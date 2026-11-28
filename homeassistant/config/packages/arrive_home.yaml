@@ -1,0 +1,122 @@
+# Arriving home at night: driveway lights on, and off again when the garage closes (or after 5 minutes).
+#
+# Jarvis runs script.arrive_home_night_lights when the location webhook says I am home. If it is night (after sunset, up to 30
+# minutes before sunrise) and the driveway lights are confirmed OFF, it switches them on and sets the "switched on by my arrival"
+# flag. Then:
+#   - the next time the garage finishes closing (by anyone), the lights go off and the flag clears;
+#   - or 5 minutes after arriving, if the garage has not closed by then, the lights go off and the flag clears.
+# If the lights were already on, or are offline, or it is daytime, nothing is touched and the flag stays off, so nothing is switched
+# off later. Every on/off goes through the light queue (light_queue.yaml), so an offline light catches up when it returns.
+#
+# The script answers Jarvis with one word (result): on | already on | daytime | offline. Jarvis uses it in the Telegram message.
+
+input_boolean:
+  driveway_lights_from_arrival:
+    name: Driveway lights were switched on by my arrival
+    icon: mdi:home-lightbulb
+
+script:
+  arrive_home_night_lights:
+    alias: Arrive home, driveway lights on if it is night
+    icon: mdi:home-lightbulb
+    mode: single
+    fields:
+      light:
+        description: Only for testing. Leave empty (driveway).
+      light_entity:
+        description: Only for testing. Leave empty (the driveway lights switch).
+    variables:
+      light: "{{ light | default('driveway') }}"
+      light_entity: "{{ light_entity | default('switch.shelly1pm_34945471ad19') }}"
+    sequence:
+      - if:
+          - condition: not
+            conditions:
+              - condition: or
+                conditions:
+                  - condition: sun
+                    after: sunset
+                  - condition: sun
+                    before: sunrise
+                    before_offset: "-00:30:00"
+        then:
+          - variables:
+              reply: { result: daytime }
+          - stop: Not night, left alone
+            response_variable: reply
+      - if:
+          - condition: template
+            value_template: "{{ states(light_entity) in ['unavailable', 'unknown'] }}"
+        then:
+          - variables:
+              reply: { result: offline }
+          - stop: The lights are offline, left alone
+            response_variable: reply
+      - if:
+          - condition: template
+            value_template: "{{ states(light_entity) == 'on' }}"
+        then:
+          - variables:
+              reply: { result: already on }
+          - stop: The lights were already on, left alone
+            response_variable: reply
+      # Confirmed off: switch them on and remember it was me. (Off then on, so a flag left over from an earlier arrival gets a
+      # fresh 5 minutes.)
+      - action: script.light_command
+        data: { light: "{{ light }}", command: "on" }
+      - action: input_boolean.turn_off
+        target: { entity_id: input_boolean.driveway_lights_from_arrival }
+      - action: input_boolean.turn_on
+        target: { entity_id: input_boolean.driveway_lights_from_arrival }
+      - variables:
+          reply: { result: "on" }
+      - stop: Lights on, will go off when the garage closes
+        response_variable: reply
+
+  # The lights my arrival switched on go off, and the flag clears.
+  arrival_lights_end:
+    alias: Arrival is over, driveway lights off
+    mode: queued
+    fields:
+      light:
+        description: Only for testing. Leave empty (driveway).
+    variables:
+      light: "{{ light | default('driveway') }}"
+    sequence:
+      - action: input_boolean.turn_off
+        target: { entity_id: input_boolean.driveway_lights_from_arrival }
+      - action: script.light_command
+        data: { light: "{{ light }}", command: "off" }
+
+automation:
+  - id: arrival_lights_off_when_garage_closes
+    alias: Garage closed, driveway lights off if my arrival switched them on
+    triggers:
+      # Only a real close: open or closing, then closed. (Not the sensor coming back from unavailable.)
+      - trigger: state
+        entity_id: sensor.garage_door_status
+        from: [open, closing]
+        to: closed
+    conditions:
+      - condition: state
+        entity_id: input_boolean.driveway_lights_from_arrival
+        state: "on"
+    actions:
+      - action: script.arrival_lights_end
+
+  - id: arrival_lights_off_after_five_minutes
+    alias: Five minutes after arriving, driveway lights off
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.driveway_lights_from_arrival
+        to: "on"
+        for: "00:05:00"
+      # If Home Assistant restarted while the flag was set, the 5 minutes are not remembered: end it now.
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.driveway_lights_from_arrival
+        state: "on"
+    actions:
+      - action: script.arrival_lights_end

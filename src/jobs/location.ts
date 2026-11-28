@@ -1,7 +1,7 @@
 import { config } from "../config";
 import { db } from "../db";
 import { haClient } from "../fridge/ha";
-import { closeGarageAfterLeaving, openGarageOnArrival } from "../location/arrive";
+import { arrivalMessage, closeGarageAfterLeaving, driveLightsOnArrival, openGarageOnArrival } from "../location/arrive";
 import { currentLocation, PEOPLE } from "../location/store";
 import { createLocationWebhook } from "../location/webhook";
 import { notify } from "../telegram";
@@ -19,13 +19,15 @@ export function registerLocation(): void {
     };
     const onArriveHome = ha
       ? () => {
-          if (!settings.bool(`location.open_on_arrive.${key}`)) return;
-          void openGarageOnArrival(ha).then((result) => {
-            console.log(`[location] ${key} arrived home: garage ${result}`);
-            const who = key === "me" ? "You're" : `${name} is`;
-            if (result === "opened") tell(`🏠 ${who} home: opening the garage.`);
-            else if (result === "failed") tell(`🏠 ${who} home, but I couldn't open the garage.`);
-            else if (result === "unreadable") tell(`🏠 ${who} home, but the garage door is unreadable so I left it.`);
+          const who = key === "me" ? "You're" : `${name} is`;
+          // The lights and the garage are independent: do both at once, then say what happened in one message.
+          void Promise.all([
+            settings.bool(`location.lights_on_arrive.${key}`) ? driveLightsOnArrival(ha) : null,
+            settings.bool(`location.open_on_arrive.${key}`) ? openGarageOnArrival(ha) : null,
+          ]).then(([lights, garage]) => {
+            console.log(`[location] ${key} arrived home: driveway lights ${lights ?? "not asked"}, garage ${garage ?? "not asked"}`);
+            const message = arrivalMessage(who, garage, lights);
+            if (message) tell(message);
           });
         }
       : undefined;

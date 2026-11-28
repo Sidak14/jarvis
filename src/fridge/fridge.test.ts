@@ -137,6 +137,18 @@ describe("haClient", () => {
     ]);
   });
 
+  it("runs a script and returns the result it answers with, and fails when Home Assistant refuses", async () => {
+    const calls: { url: string; body: string }[] = [];
+    const ok = haClient("http://ha.test", "T", async (url, init) => {
+      calls.push({ url, body: String(init?.body) });
+      return json({ changed_states: [], service_response: { result: "offline" } });
+    });
+    assert.equal(await ok.runScript("script.arrive_home_night_lights"), "offline");
+    assert.deepEqual(calls, [{ url: "http://ha.test/api/services/script/arrive_home_night_lights?return_response", body: "{}" }]);
+    assert.equal(await haClient("http://ha.test", "T", async () => json({ service_response: {} })).runScript("script.x"), "");
+    await assert.rejects(haClient("http://ha.test", "T", async () => new Response("no", { status: 401 })).runScript("script.x"), /401/);
+  });
+
   it("refuses the switch that trips the main circuit, without calling Home Assistant", async () => {
     let called = false;
     const ha = haClient("http://ha.test", "T", async () => {
@@ -231,6 +243,9 @@ function fakeHa() {
     async setSwitch(entity, on) {
       switched.push({ entity, on });
       states[entity] = on ? "on" : "off";
+    },
+    async runScript() {
+      return "on";
     },
     async garage() {
       return { state: garage, opener: true } as Garage;
@@ -442,7 +457,7 @@ describe("home screen routes", () => {
     assert.equal((await post(noHa.app, "/api/garage", { action: "open" })).status, 503);
 
     const down = async () => { throw new Error("down"); };
-    const broken = make({ ha: { states: down, setSwitch: down, garage: down, garageStateAgeMs: down, pressGarage: down, tv: down, tvKey: down, tvSource: down, snapshot: down } });
+    const broken = make({ ha: { states: down, setSwitch: down, runScript: down, garage: down, garageStateAgeMs: down, pressGarage: down, tv: down, tvKey: down, tvSource: down, snapshot: down } });
     const body = (await (await broken.app.request("/api/state", { headers: IN })).json()) as { error: string };
     assert.match(body.error, /isn't answering/);
     assert.equal((await post(broken.app, "/api/lights/chandelier", { on: true })).status, 502);

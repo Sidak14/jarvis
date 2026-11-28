@@ -39,6 +39,7 @@ const num = (group: Group, label: string, help: string, def: Dflt<number>, min: 
 const personal = Object.fromEntries(
   PEOPLE.flatMap(({ key, name }) => [
     [`location.open_on_arrive.${key}`, { group: "home", type: "bool", label: `Open the garage when ${name} gets home`, help: "Only if it is closed.", default: key === "me" } satisfies Def],
+    [`location.lights_on_arrive.${key}`, { group: "home", type: "bool", label: `Driveway lights on when ${name} gets home at night`, help: "Only between sunset and 30 minutes before sunrise.", default: key === "me" } satisfies Def],
     [`location.close_on_leave.${key}`, { group: "home", type: "bool", label: `Close the garage after ${name} leaves`, help: "Only a door opened in the last few minutes (below).", default: true } satisfies Def],
     [`location.telegram.${key}`, { group: "home", type: "bool", label: `Telegram me when ${name} comes and goes`, help: "Messages about the garage opening or closing for them.", default: key === "me" } satisfies Def],
   ]),

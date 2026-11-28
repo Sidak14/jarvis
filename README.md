@@ -291,6 +291,15 @@ back. The **Jobs** page also edits every job's schedule (a cron expression) and 
   the reason, and a saved value that has become invalid falls back to the default.
 - Code reads a setting where it is used: `settings.num("key")`, `.bool`, `.str` (before the database is bound, and in tests, that is
   just the default). To add one: add it to `defs.ts`, read it, and it appears on its page.
+- **Light queue (Home Assistant, `packages/light_queue.yaml`):** timed lights (chandelier, frontyard bottom, the driveway lights on
+  arrival) do not switch the light directly. `script.light_command` puts "light:on|off" on a queue (`input_text.light_queue`) and
+  runs it. A reachable light does it at once; an offline one keeps it waiting, and the moment it returns (state from `unavailable`)
+  the queue runs. Each light has at most one waiting command (a new one replaces the old: off then on leaves on), and a command the
+  light is already in is just dropped. Arriving home at night (after sunset until 30 minutes before sunrise) runs
+  `script.arrive_home_night_lights` (switched per person by `location.lights_on_arrive.<person>`, on for me): if the driveway lights
+  are confirmed off it switches them on and sets a flag; they go off again when the garage next finishes closing, or 5 minutes after
+  arriving. Lights that were already on, or are offline, or a daytime arrival, are left alone (and the arrival Telegram message says
+  when the lights are offline). `packages/arrive_home.yaml`.
 - The lights list refuses the Frontyard Top Lights circuit and duplicates, like `voice/entities.yaml` always did. Secrets, ports and
   file paths stay in `.env`.
 - **Saved places** (Plans page): when you give an address Jarvis looks it up with the Google Maps Geocoding API (`GOOGLE_MAPS_API_KEY`
