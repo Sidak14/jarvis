@@ -161,7 +161,7 @@ const NAV: { key: NavKey; label: string; href: string }[] = [
 ];
 
 /** Bump when dashboard.css / dashboard.js change, so browsers fetch the new files. */
-export const ASSET_VERSION = "2";
+export const ASSET_VERSION = "3";
 
 export function PageLayout(opts: { title: string; active: NavKey | null; body: Html; now: Date; subtitle?: string; bare?: boolean }): string {
   const nav = NAV.map((n) => h`<a href="${n.href}"${raw(opts.active === n.key ? ` aria-current="page"` : "")}>${n.label}</a>`);

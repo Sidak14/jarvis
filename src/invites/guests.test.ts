@@ -72,9 +72,10 @@ describe("guest list", () => {
     const html = invitesPage(db, new Date());
     for (const n of allNames()) assert.ok(html.includes(`<td>${n}</td>`), n);
     assert.match(html, /aria-current="page">Invites</);
-    assert.match(html, /data-name="Aadi Chaabra" data-field="reply"[^>]*>(<option[^>]*>[^<]*<\/option>)*/);
-    assert.match(html, /<option value="coming" selected>Coming<\/option>/);
-    assert.match(html, /<option value="not_coming" selected>Not coming<\/option>/);
+    assert.match(html, /data-name="Aadi Chaabra" data-field="reply" data-state="coming"/);
+    assert.match(html, /data-name="Ramya" data-field="reply" data-state="not_coming"/);
+    assert.match(html, /data-name="Rijul" data-field="reply" data-state="none"/);
+    assert.match(html, /<button type="button" role="radio" data-value="coming" aria-checked="true"/);
     assert.match(html, /data-total="people">1</);
     assert.match(html, /data-total="notComing">1</);
     assert.match(html, /data-total="notAnswered">44</);

@@ -78,9 +78,11 @@ export function setField(db: Database.Database, name: string, field: string, val
 export function invitesPage(db: Database.Database, now: Date): string {
   const saved = rows(db);
   const t = totals(db);
+  // Left = not coming, middle = not answered, right = coming.
+  const ORDER: Reply[] = ["not_coming", "none", "coming"];
   const answer = (name: string) => {
     const r = saved.get(name)?.reply ?? "none";
-    return h`<select data-name="${name}" data-field="reply" aria-label="${name}: answer">${REPLIES.map((v) => h`<option value="${v}"${raw(v === r ? " selected" : "")}>${REPLY_LABEL[v]}</option>`)}</select>`;
+    return h`<div class="tri-wrap"><div class="tri" role="radiogroup" data-name="${name}" data-field="reply" data-state="${r}" aria-label="${name}: answer">${ORDER.map((v) => h`<button type="button" role="radio" data-value="${v}" aria-checked="${v === r ? "true" : "false"}" aria-label="${REPLY_LABEL[v]}" title="${REPLY_LABEL[v]}"></button>`)}<span class="tri-knob"></span></div><span class="tri-label" data-state="${r}">${REPLY_LABEL[r]}</span></div>`;
   };
   const box = (name: string, field: (typeof TICKS)[number]) => {
     const r = saved.get(name);
@@ -105,33 +107,44 @@ ${raw(SCRIPT)}`;
 }
 
 const SCRIPT = `<script>
-document.addEventListener("change", function (e) {
-  var el = e.target;
-  if (!el.dataset || !el.dataset.field) return;
-  var row = el.closest("tr");
-  var err = document.getElementById("invites-err");
-  var isReply = el.dataset.field === "reply";
-  var value = isReply ? el.value : el.checked;
-  var before = isReply ? el.dataset.was : !el.checked;
-  fetch("/invites/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: el.dataset.name, field: el.dataset.field, value: value }) })
+var LABEL = { none: "Not answered", not_coming: "Not coming", coming: "Coming" };
+function send(name, field, value) {
+  return fetch("/invites/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, field: field, value: value }) })
     .then(function (r) { return r.json(); })
     .then(function (d) {
       if (!d.totals) throw new Error(d.error || "failed");
-      err.textContent = "";
       Object.keys(d.totals).forEach(function (k) {
         var t = document.querySelector('[data-total="' + k + '"]');
         if (t) t.textContent = d.totals[k];
       });
-      if (isReply) el.dataset.was = el.value;
-    })
-    .catch(function () { if (isReply) el.value = before; else el.checked = before; err.textContent = "Could not save. Check you are online and try again."; })
-    .then(function () {
-      var coming = row.querySelector('[data-field="reply"]').value === "coming";
-      row.querySelectorAll('[data-field="drinking"],[data-field="plus_one"]').forEach(function (b) {
-        if (!coming) b.checked = false;
-        b.disabled = !coming;
-      });
     });
+}
+function showState(tri, state) {
+  tri.dataset.state = state;
+  tri.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-checked", b.dataset.value === state ? "true" : "false"); });
+  var label = tri.parentNode.querySelector(".tri-label");
+  label.textContent = LABEL[state];
+  label.dataset.state = state;
+  var row = tri.closest("tr");
+  row.querySelectorAll('[data-field="drinking"],[data-field="plus_one"]').forEach(function (b) {
+    if (state !== "coming") b.checked = false;
+    b.disabled = state !== "coming";
+  });
+}
+var err = document.getElementById("invites-err");
+var failed = function () { err.textContent = "Could not save. Check you are online and try again."; };
+document.addEventListener("click", function (e) {
+  var btn = e.target.closest(".tri button");
+  if (!btn) return;
+  var tri = btn.parentNode;
+  var before = tri.dataset.state;
+  if (btn.dataset.value === before) return;
+  showState(tri, btn.dataset.value);
+  send(tri.dataset.name, "reply", btn.dataset.value).then(function () { err.textContent = ""; }).catch(function () { showState(tri, before); failed(); });
 });
-document.querySelectorAll('select[data-field="reply"]').forEach(function (s) { s.dataset.was = s.value; });
+document.addEventListener("change", function (e) {
+  var box = e.target;
+  if (!box.dataset || (box.dataset.field !== "drinking" && box.dataset.field !== "plus_one")) return;
+  send(box.dataset.name, box.dataset.field, box.checked).then(function () { err.textContent = ""; }).catch(function () { box.checked = !box.checked; failed(); });
+});
 </script>`;
