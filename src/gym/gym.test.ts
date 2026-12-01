@@ -150,6 +150,19 @@ describe("gym challenge", () => {
     assert.ok(!/what the forfeit is/i.test(html));
   });
 
+  it("shows the days one week at a time, starting on the current week", () => {
+    const db = fresh();
+    const a = member(db, "Ann");
+    workout(db, a, "2026-12-02");
+    workout(db, a, "2026-12-05");
+    const html = gymPage(db, new Date("2026-12-10T02:00:00Z"), "/gym-challenge");
+    assert.equal((html.match(/class="wk"/g) ?? []).length, 5);
+    assert.match(html, /data-current="1"/); // 10 Dec is in week 2
+    assert.match(html, /data-title="Week 1" data-range="1-7 Dec"/);
+    assert.match(html, /data-title="Week 5" data-range="29-31 Dec"/);
+    assert.match(html, /This week has not started yet/); // weeks 3 to 5
+  });
+
   it("locks the forms and names the forfeit pair once December is over", () => {
     const db = fresh();
     ["Ann", "Bob", "Cat"].forEach((n, i) => { const id = member(db, n); for (let d = 0; d <= i; d++) workout(db, id, `2026-12-0${d + 1}`); });

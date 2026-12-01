@@ -34,21 +34,27 @@ export function gymPage(db: Database.Database, now: Date, base: string): string 
       ? h`<p class="muted">The two with the fewest workouts at the end of December face a forfeit. Right now that is <b>${zoneNames.join(" and ")}</b>.</p>`
       : h`<p class="muted">The two with the fewest workouts at the end of December face a forfeit.</p>`;
 
-  // ---------- who went each day ----------
+  // ---------- who went each day: one panel per week (1-7 Dec is week 1, 8-14 week 2...) ----------
   const days = challengeDays();
   const went = new Set(allWorkouts.map((w) => `${w.memberId}|${w.day}`));
-  const grid = table.length === 0 ? "" : h`<div class="scroll"><table class="grid"><thead><tr><th></th>${days.map((d) => h`<th class="${d === today ? "today" : ""}">${Number(d.slice(8))}</th>`)}</tr></thead><tbody>
-    ${table.map((m) => h`<tr><th>${m.name}</th>${days.map((d) => h`<td class="${d > today ? "future" : ""} ${d === today ? "today" : ""}">${went.has(`${m.id}|${d}`) ? "✓" : ""}</td>`)}</tr>`)}</tbody></table></div>`;
-
   const byDay = new Map<string, typeof allWorkouts>();
   for (const w of allWorkouts) byDay.set(w.day, [...(byDay.get(w.day) ?? []), w]);
-  const dayList = [...byDay.keys()].sort().reverse();
-  const entries = dayList.length === 0
-    ? h`<p class="muted">No workouts logged yet. Be the first.</p>`
-    : dayList.map((d) => h`<div class="day"><h3>${niceDay(d)} <small>${byDay.get(d)?.length} went</small></h3>${(byDay.get(d) ?? []).map((w) => h`<div class="entry">
-        <div><b>${w.name}</b>${w.note ? h` <span class="muted">${w.note}</span>` : ""}</div>
-        <div class="actions">${REACTIONS.map((e) => h`<button type="button" class="react" data-id="${w.id}" data-emoji="${e}" ${closed ? "disabled" : ""}>${e} <span>${w.reactions[e] ?? 0}</span></button>`)}
-        ${closed ? "" : h`<button type="button" class="x" data-remove="workout" data-id="${w.id}" data-what="${w.name}'s workout on ${niceDay(d)}" aria-label="Remove this workout">✕</button>`}</div></div>`)}</div>`);
+  const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
+  const currentWeek = Math.min(weeks.length - 1, Math.max(0, Math.floor((Number(today.slice(8)) - 1) / 7)));
+  const weekPanel = (week: string[], i: number) => {
+    const range = `${Number(week[0].slice(8))}-${Number(week[week.length - 1].slice(8))} Dec`;
+    const grid = table.length === 0 ? "" : h`<table class="grid"><thead><tr><th></th>${week.map((d) => h`<th class="${d === today ? "today" : ""}">${new Date(`${d}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "narrow", timeZone: "UTC" })}<small>${Number(d.slice(8))}</small></th>`)}</tr></thead><tbody>
+      ${table.map((m) => h`<tr><th>${m.name}</th>${week.map((d) => h`<td class="${d > today ? "future" : ""} ${d === today ? "today" : ""}">${went.has(`${m.id}|${d}`) ? "✓" : ""}</td>`)}</tr>`)}</tbody></table>`;
+    const list = week.filter((d) => byDay.has(d)).reverse();
+    const entries = list.length === 0
+      ? h`<p class="muted">${week[0] > today ? "This week has not started yet." : "No workouts logged this week."}</p>`
+      : list.map((d) => h`<div class="day"><h3>${niceDay(d)} <small>${byDay.get(d)?.length} went</small></h3>${(byDay.get(d) ?? []).map((w) => h`<div class="entry">
+          <div><b>${w.name}</b>${w.note ? h` <span class="muted">${w.note}</span>` : ""}</div>
+          <div class="actions">${REACTIONS.map((e) => h`<button type="button" class="react" data-id="${w.id}" data-emoji="${e}" ${closed ? "disabled" : ""}>${e} <span>${w.reactions[e] ?? 0}</span></button>`)}
+          ${closed ? "" : h`<button type="button" class="x" data-remove="workout" data-id="${w.id}" data-what="${w.name}'s workout on ${niceDay(d)}" aria-label="Remove this workout">✕</button>`}</div></div>`)}</div>`);
+    return h`<div class="wk" data-week="${i}" data-title="Week ${i + 1}" data-range="${range}">${grid}${entries}</div>`;
+  };
+  const weekPager = h`<div class="pager" data-current="${currentWeek}" data-weeks="${weeks.length}"><button type="button" id="wk-prev" aria-label="Previous week">‹</button><div class="pager-mid"><b id="wk-title"></b><small id="wk-range"></small></div><button type="button" id="wk-next" aria-label="Next week">›</button></div>${weeks.map(weekPanel)}`;
 
   // ---------- photos ----------
   const feed = allPhotos.length === 0
@@ -68,7 +74,10 @@ export function gymPage(db: Database.Database, now: Date, base: string): string 
     ? h`<p class="banner">${closed}</p>`
     : h`<form id="log-form"><div class="row">${picker("log-who")}<input type="date" name="day" min="${START}" max="${today < END ? today : END}" value="${today < END ? today : END}" aria-label="Date"></div>
       <input type="text" name="note" maxlength="140" placeholder="What did you do? (optional) e.g. legs, 5k run" aria-label="Note">
-      <div class="row"><input type="file" name="photo" accept="image/*" aria-label="Photo"><select name="kind" aria-label="Photo type"><option value="workout">Workout screenshot</option><option value="progress">Progress pic</option></select></div>
+      <div class="seg" role="radiogroup" aria-label="Photo type"><label><input type="radio" name="kind" value="workout" checked><span>🏋️ Workout</span></label><label><input type="radio" name="kind" value="progress"><span>📸 Progress pic</span></label></div>
+      <label class="drop" for="photo-input"><span class="drop-ic">📷</span><b>Add photos</b><small>Take one or pick from your library (up to 5)</small></label>
+      <input type="file" id="photo-input" accept="image/*" multiple hidden>
+      <div id="previews" class="previews"></div>
       <button type="submit" class="primary">Log workout</button><p id="log-msg" class="msg" role="status"></p>
       <p class="muted small">One workout counts per day. Logging again on the same day just adds your photo or note to it.</p></form>`;
   const liftForm = closed
@@ -98,8 +107,8 @@ export function gymPage(db: Database.Database, now: Date, base: string): string 
 <main>
 <section id="board" class="tab"><h2>Leaderboard</h2>${verdict}${board}</section>
 <section id="log" class="tab"><h2>Log a workout</h2>${logForm}</section>
-<section id="days" class="tab"><h2>Who went each day</h2>${grid}${entries}</section>
-<section id="photos" class="tab"><h2>Photos</h2>${feed}</section>
+<section id="days" class="tab"><h2>Who went each day</h2>${weekPager}</section>
+<section id="photos" class="tab"><h2>Photos</h2>${closed ? "" : h`<p><a class="addlink" href="#log">＋ Add photos</a></p>`}${feed}</section>
 <section id="lifts" class="tab"><h2>Personal records</h2>${liftsHtml}${liftForm}</section>
 <section id="crew" class="tab"><h2>Members</h2>${members}<h2 class="gap">Activity</h2><ul class="log">${log.length ? log : h`<li class="muted">Nothing yet.</li>`}</ul><p class="muted small">Anyone with the link can change things, so every change shows here and removals can be undone.</p></section>
 </main>
@@ -140,9 +149,20 @@ input, select, button { font: inherit; padding: 12px; border-radius: 12px; borde
 button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
 button.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color:#fff; border-color: transparent; font-weight:700; padding: 14px; box-shadow: 0 6px 16px rgba(255,45,120,.3); }
 .msg { margin: 0; min-height: 1.2em; font-size:.9rem; color: var(--red); } .msg.ok { color: var(--green); }
-.scroll { overflow-x:auto; margin: 0 -4px 6px; } .grid { border-collapse: separate; border-spacing: 3px; font-size:.74rem; } .grid th, .grid td { padding: 0; text-align:center; min-width: 24px; height: 24px; border-radius:6px; }
-.grid thead th { color: var(--muted); font-weight:500; } .grid tbody th { text-align:left; position: sticky; left:0; background: var(--card); padding-right: 10px; white-space: nowrap; font-weight:600; z-index:1; }
-.grid td { background: var(--bg); color: #fff; font-weight:700; } .grid td.future { opacity:.35; } .grid .today { outline: 2px solid var(--accent); } .grid td:not(:empty) { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+.scroll { overflow-x:auto; }
+.pager { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; } .pager-mid { text-align:center; display:flex; flex-direction:column; } .pager-mid small { color: var(--muted); }
+.pager button { width: 44px; height: 44px; padding:0; border-radius:50%; font-size:1.6rem; line-height:1; background: var(--bg); } .pager button:disabled { opacity:.3; }
+.wk { display:none; } .wk.on { display:block; animation: in .2s ease-out; }
+.grid { width:100%; table-layout: fixed; border-collapse: separate; border-spacing: 4px; font-size:.8rem; margin-bottom: 8px; } .grid th, .grid td { padding: 0; text-align:center; height: 38px; border-radius:10px; }
+.grid thead th { color: var(--muted); font-weight:600; height:auto; line-height:1.2; padding-bottom:2px; } .grid thead th small { display:block; font-weight:500; } .grid thead th.today { color: var(--accent); }
+.grid tbody th { text-align:left; width: 28%; padding-right: 6px; font-weight:600; overflow:hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid td { background: var(--bg); color: #fff; font-weight:800; font-size:1.05rem; } .grid td.future { opacity:.35; } .grid td.today { outline: 2px solid var(--accent); } .grid td:not(:empty) { background: linear-gradient(135deg, var(--accent), var(--accent2)); }
+.seg { display:flex; background: var(--bg); border-radius: 12px; padding:4px; gap:4px; } .seg label { flex:1; } .seg input { position:absolute; opacity:0; pointer-events:none; }
+.seg span { display:block; text-align:center; padding: 10px 6px; border-radius: 9px; font-weight:600; font-size:.9rem; cursor:pointer; color: var(--muted); } .seg input:checked + span { background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+.drop { display:flex; flex-direction:column; align-items:center; gap:2px; padding: 20px 12px; border:2px dashed var(--line); border-radius: 16px; text-align:center; cursor:pointer; } .drop:active { background: var(--bg); } .drop-ic { font-size: 2rem; } .drop small { color: var(--muted); }
+.previews { display:flex; gap:8px; flex-wrap:wrap; } .previews:empty { display:none; } .preview { position:relative; width:84px; height:84px; } .preview img { width:100%; height:100%; object-fit:cover; border-radius:12px; }
+.preview button { position:absolute; top:-6px; right:-6px; width:24px; height:24px; padding:0; border-radius:50%; background: var(--text); color: var(--card); font-size:.7rem; border:0; }
+.addlink { display:inline-block; padding: 8px 14px; border-radius: 99px; background: var(--bg); color: var(--accent); font-weight:700; text-decoration:none; }
 .day .entry { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
 .actions { display:flex; gap:4px; } .react { padding:4px 10px; border-radius:99px; font-size:.85rem; } .x { padding:2px 8px; color: var(--muted); border-color: transparent; background: transparent; }
 .photos { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:12px; margin-top:12px; } .photos figure { margin:0; background: var(--bg); border-radius:14px; overflow:hidden; }
@@ -191,17 +211,67 @@ document.querySelectorAll("select.who").forEach(function (s) {
   s.addEventListener("change", function () { remember("gym-who", s.value); document.querySelectorAll("select.who").forEach(function (o) { o.value = s.value; }); });
 });
 
+var picked = [];
+var input = $("#photo-input");
+function drawPreviews() {
+  var box = $("#previews");
+  box.innerHTML = "";
+  picked.forEach(function (f, i) {
+    var item = document.createElement("div");
+    item.className = "preview";
+    var img = document.createElement("img");
+    img.src = URL.createObjectURL(f);
+    var x = document.createElement("button");
+    x.type = "button"; x.textContent = "✕"; x.setAttribute("aria-label", "Remove this photo");
+    x.addEventListener("click", function () { picked.splice(i, 1); drawPreviews(); });
+    item.appendChild(img); item.appendChild(x); box.appendChild(item);
+  });
+}
+if (input) input.addEventListener("change", function () {
+  picked = picked.concat(Array.prototype.slice.call(input.files)).slice(0, 5);
+  input.value = "";
+  drawPreviews();
+});
+
+// Shrink a photo on the phone before uploading (a few hundred KB instead of several MB). Re-drawing it also drops its hidden
+// location data. If the browser cannot read the file, the original is sent and the server shrinks it.
+function shrink(file) {
+  return createImageBitmap(file).then(function (bmp) {
+    var scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    var c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise(function (done) { c.toBlob(function (b) { done(b ? new File([b], "photo.jpg", { type: "image/jpeg" }) : file); }, "image/jpeg", 0.85); });
+  }).catch(function () { return file; });
+}
+function sendLog(fields, photo) {
+  var data = new FormData();
+  Object.keys(fields).forEach(function (k) { data.set(k, fields[k]); });
+  if (photo) data.set("photo", photo);
+  return fetch(BASE + "/log", { method: "POST", body: data }).then(function (r) { return r.json(); }).catch(function () { return { ok: false, error: "No connection. Try again." }; });
+}
+
 var logForm = $("#log-form");
 if (logForm) logForm.addEventListener("submit", function (e) {
   e.preventDefault();
   var who = $("#log-who").value;
   if (!who) return say("#log-msg", "Pick who you are first.");
-  var data = new FormData(logForm);
-  data.set("memberId", who);
-  if (!data.get("photo") || !data.get("photo").size) data.delete("photo");
-  say("#log-msg", data.get("photo") ? "Uploading..." : "Saving...", true);
-  fetch(BASE + "/log", { method: "POST", body: data }).then(function (r) { return r.json(); }).catch(function () { return { ok: false, error: "No connection. Try again." }; })
-    .then(function (d) { if (d.ok) reload(); else say("#log-msg", d.error); });
+  var base = { memberId: who, day: logForm.day.value, note: logForm.note.value, kind: logForm.kind.value };
+  var button = logForm.querySelector("button.primary");
+  button.disabled = true;
+  var n = picked.length;
+  // The workout is logged with the first photo; the rest are added to the same day (it still counts once).
+  var next = function (i) {
+    say("#log-msg", n ? "Uploading photo " + (i + 1) + " of " + n + "..." : "Saving...", true);
+    var step = n ? shrink(picked[i]).then(function (f) { return sendLog(i === 0 ? base : { memberId: who, day: base.day, kind: base.kind, note: "" }, f); }) : sendLog(base, null);
+    return step.then(function (d) {
+      if (!d.ok) { button.disabled = false; return say("#log-msg", d.error + (i > 0 ? " (the earlier photos were saved)" : "")); }
+      if (i + 1 < n) return next(i + 1);
+      say("#log-msg", "Logged! 💪", true);
+      reload();
+    });
+  };
+  next(0);
 });
 
 var prForm = $("#pr-form");
@@ -261,6 +331,26 @@ document.addEventListener("click", function (e) {
     if (confirm("Remove this photo? You can undo it from the Activity list.")) api("remove", { kind: "photo", id: Number($("#lightbox").dataset.photo) }).then(function (d) { if (d.ok) reload(); else alert(d.error); });
   }
 });
+
+var pager = $(".pager");
+if (pager) {
+  var weekCount = Number(pager.dataset.weeks);
+  var week = Number(pager.dataset.current);
+  try { var savedWeek = sessionStorage.getItem("gym-week"); if (savedWeek !== null) week = Math.min(weekCount - 1, Number(savedWeek)); } catch (e) {}
+  var showWeek = function () {
+    document.querySelectorAll(".wk").forEach(function (w) {
+      var on = Number(w.dataset.week) === week;
+      w.classList.toggle("on", on);
+      if (on) { $("#wk-title").textContent = w.dataset.title; $("#wk-range").textContent = w.dataset.range; }
+    });
+    $("#wk-prev").disabled = week === 0;
+    $("#wk-next").disabled = week === weekCount - 1;
+    try { sessionStorage.setItem("gym-week", String(week)); } catch (e) {}
+  };
+  $("#wk-prev").addEventListener("click", function () { week = Math.max(0, week - 1); showWeek(); });
+  $("#wk-next").addEventListener("click", function () { week = Math.min(weekCount - 1, week + 1); showWeek(); });
+  showWeek();
+}
 
 var filter = $("#photo-filter");
 if (filter) filter.addEventListener("change", function () {
