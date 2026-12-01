@@ -439,6 +439,22 @@ Vapi stores). Home Assistant's `secrets.yaml` holds `jarvis_webhook_authorizatio
 - **Switch it off quickly:** `VOICE_ENABLED=false` and restart: every `/voice` request gets a polite refusal and no alert calls are
   made. Dry/live: edit `VOICE_HA_WRITES` and restart.
 
+## Gym challenge (December, for friends): `/gym-challenge`
+
+A page for a friends' gym challenge: log a workout (one counts per person per day) with an optional photo (workout screenshot or
+progress pic), leaderboard with the two fewest highlighted as the forfeit zone, who went each day, photo feed, reactions, lift PRs
+with a celebration, an add/remove members list, and an activity log where every removal can be undone. After 31 Dec (Sydney) it
+locks and shows the final result. Code is in `src/gym/` (`gym.ts` rules, `page.ts`, `photos.ts`, `routes.ts`).
+
+- It is **not** behind the dashboard login. It asks for one shared password (`GYM_PASSWORD` in `.env`, 8+ characters) and remembers it
+  in a signed cookie for 30 days (changing the password logs everyone out). Wrong guesses are limited to 10 per 10 minutes per
+  visitor. Without `GYM_PASSWORD` the page is off (404).
+- Cloudflare Access must allow the path `jarvis.gurveerkhalsa.com/gym-challenge*` without login (a Bypass policy, like the webhooks).
+- Photos are saved shrunk to JPEG in `data/gym/` (uses macOS `sips`), max 12 MB each. Writes are same-site only and rate limited
+  per visitor (60 changes, 10 photos, per 10 minutes).
+- A PR is a lift whose estimated one-rep max (Epley) beats that person's earlier ones for the same exercise; the first lift of an
+  exercise only sets the bar.
+
 ## Notes
 
 The dashboard (`GET /`) and `/spotify` are behind Cloudflare Access. `/health`,

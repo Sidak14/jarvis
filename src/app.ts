@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { config } from "./config";
 import { db } from "./db";
 import { isHomeNetworkRequest } from "./fridge/access";
+import { gymRoutes } from "./gym/routes";
 import { homeRoutes } from "./fridge/routes";
 import { gmailRoutes } from "./gmail/routes";
 import { invitesRoutes } from "./invites/routes";
@@ -54,6 +55,8 @@ app.route("/spotify", spotifyRoutes);
 app.route("/gmail", gmailRoutes);
 app.route("/plans", plansRoutes);
 app.route("/calendar", calendarRoutes);
+// The December gym challenge, for friends: open to anyone with the secret link (see gym/routes.ts).
+app.route("/gym-challenge", gymRoutes);
 // A temporary guest list (its own page, not part of the dashboard).
 app.route("/invites", invitesRoutes);
 // The home screen for the kitchen fridge (lights, garage, busy times). It checks who is asking itself (see fridge/access.ts).

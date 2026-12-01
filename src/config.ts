@@ -19,6 +19,9 @@ const schema = z.object({
   // Public hostname of the Cloudflare tunnel (used to accept dashboard requests from it).
   PUBLIC_HOST: z.string().min(1).default("jarvis.gurveerkhalsa.com"),
 
+  // Shared password for the gym challenge page (/gym-challenge). Without it the page is off (404).
+  GYM_PASSWORD: z.string().min(8, "must be at least 8 characters").optional(),
+
   // Spotify. Optional so the server still starts before you add them;
   // the spotify-likes job reports a clear error until they are set.
   SPOTIFY_CLIENT_ID: z.string().min(1).optional(),
