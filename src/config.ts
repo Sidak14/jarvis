@@ -65,6 +65,10 @@ const schema = z.object({
 
   // Plans: Beeper Desktop's local API (read-only) + Google Calendar. Optional until set up.
   BEEPER_ACCESS_TOKEN: z.string().min(10).optional(),
+  // Lets Jarvis sign the Beeper Server back in by itself if it gets signed out (see plans/beeper-heal.ts). The code is read from
+  // Gmail; the recovery key verifies the Server as a trusted device. Both optional: without them Jarvis only tells me.
+  BEEPER_EMAIL: z.email().optional(),
+  BEEPER_RECOVERY_KEY: z.string().min(20).optional(),
   BEEPER_BASE_URL: z.url().default("http://127.0.0.1:23373"),
   // Safe by default: read, detect and write plans.md, but never touch the calendar or send pings.
   PLANS_DRY_RUN: z
@@ -161,6 +165,8 @@ export function redactedConfig(): Record<string, string | number | boolean | und
     GMAIL_CLIENT_SECRET: config.GMAIL_CLIENT_SECRET ? "***" : undefined,
     AI_GATEWAY_API_KEY: config.AI_GATEWAY_API_KEY ? "***" : undefined,
     BEEPER_ACCESS_TOKEN: config.BEEPER_ACCESS_TOKEN ? "***" : undefined,
+    BEEPER_EMAIL: config.BEEPER_EMAIL ? "***" : undefined,
+    BEEPER_RECOVERY_KEY: config.BEEPER_RECOVERY_KEY ? "***" : undefined,
     TELEGRAM_BOT_TOKEN: config.TELEGRAM_BOT_TOKEN ? "***" : undefined,
     TELEGRAM_OWNER_ID: config.TELEGRAM_OWNER_ID ? "***" : undefined,
     HA_TOKEN: config.HA_TOKEN ? "***" : undefined,
@@ -170,6 +176,7 @@ export function redactedConfig(): Record<string, string | number | boolean | und
     OWNER_PHONE: config.OWNER_PHONE ? "***" : undefined,
     GOOGLE_MAPS_API_KEY: config.GOOGLE_MAPS_API_KEY ? "***" : undefined,
     VOICE_OPEN_PHRASE: config.VOICE_OPEN_PHRASE ? "***" : undefined,
+    GYM_PASSWORD: config.GYM_PASSWORD ? "***" : undefined,
     DASHBOARD_EMAILS: config.DASHBOARD_EMAILS.length ? `${config.DASHBOARD_EMAILS.length} email(s)` : "none",
   };
 }

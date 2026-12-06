@@ -11,3 +11,4 @@ cloudflared/*.json
 secrets/
 screenshots/
 voice/.vapi-ids.json
+.beeper_refresh

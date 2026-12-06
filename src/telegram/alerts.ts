@@ -1,4 +1,6 @@
 import type Database from "better-sqlite3";
+import { POLL_JOB } from "../plans/settings";
+import { getState } from "../plans/store";
 import { settings } from "../settings";
 import { aiCapReason, aiSpendThisMonth } from "../ai/usage";
 import { oneLine } from "./format";
@@ -84,6 +86,8 @@ export function checkAlerts(deps: { db: Database.Database; notify: Outbox["notif
     .prepare(`SELECT name, consecutive_failures FROM jobs WHERE consecutive_failures >= ? ORDER BY name`)
     .all(JOB_FAILURE_STREAK) as { name: string; consecutive_failures: number }[];
   for (const j of failing) {
+    // plans-poll repairs a signed-out Beeper itself and tells me only when that fails, so its early failures are not worth a message.
+    if (j.name === POLL_JOB && Number(getState(db, "beeper_failures") ?? 0) > 0) continue;
     const last = db.prepare(`SELECT log FROM runs WHERE job = ? AND status = 'failure' ORDER BY id DESC LIMIT 1`).get(j.name) as
       | { log: string | null }
       | undefined;

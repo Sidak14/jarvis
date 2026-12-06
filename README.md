@@ -269,6 +269,18 @@ to, adds them to your Google Calendar. `/plans` shows everything.
   ignored); `isSender` / `isSelf` identify you. The reader still sorts by timestamp itself and
   re-reads the last 3 days of each active chat to notice new reactions.
 
+### Beeper repairs itself (`src/plans/beeper-heal.ts`)
+
+If Beeper cannot be read, `plans-poll` stays quiet for the first two checks (5 minutes apart). On the third failure in a row it
+repairs Beeper Server: restarts it if it does not answer (`launchctl kickstart`), signs in again with `BEEPER_EMAIL` (Beeper emails a
+code, read from the subject line in Gmail, read-only, only mail from Beeper in the last hour), verifies the Server with
+`BEEPER_RECOVERY_KEY`, waits for the first sync, then saves the new token to `.env` and starts using it (no restart). At most 2
+repairs a day. Telegram only hears about it if the repair FAILED (which step, and what is needed); a repair that worked is silent
+(see `last_repair_at` in the plans state and the run log). The generic "job failed 3 times" alert skips `plans-poll` while this is
+running. Needs: Gmail connected (`/gmail`), and `BEEPER_EMAIL` + `BEEPER_RECOVERY_KEY` in `.env` (the recovery key unlocks encrypted
+messages, so keep `.env` private; a new key from the Beeper app invalidates the old one, so update `.env` then).
+If the Server is signed in but rejects the saved token, it cannot fix that itself (it needs an approval in a Beeper app).
+
 ### Beeper Server on this Mac
 
 The CLI (`beeper-cli`) installs a *staging* build, so the production Server is run by hand:

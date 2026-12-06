@@ -10,6 +10,8 @@ export interface GmailClient {
   /** Ids of messages matching a Gmail search, newest first. */
   listMessageIds(query: string, max: number): Promise<string[]>;
   getMessage(id: string): Promise<EmailMessage>;
+  /** Only the subject and arrival time of one message (its body is not fetched). */
+  getSubject(id: string): Promise<{ subject: string; receivedAt: string }>;
 }
 
 export class GmailError extends Error {
@@ -68,6 +70,15 @@ export function createGmailClient(
     async getMessage(id) {
       const json = await call(`/messages/${encodeURIComponent(id)}?format=full`);
       return parseMessage(json as Parameters<typeof parseMessage>[0]);
+    },
+
+    async getSubject(id) {
+      const json = (await call(`/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Subject`)) as {
+        internalDate?: string;
+        payload?: { headers?: { name: string; value: string }[] };
+      };
+      const subject = json.payload?.headers?.find((h) => h.name.toLowerCase() === "subject")?.value ?? "";
+      return { subject, receivedAt: new Date(Number(json.internalDate ?? 0)).toISOString() };
     },
   };
 }

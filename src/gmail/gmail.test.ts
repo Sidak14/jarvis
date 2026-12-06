@@ -289,6 +289,7 @@ describe("runGmailExpenses", () => {
     const fetched: string[] = [];
     const client: GmailClient = {
       listMessageIds: async () => messages.map((m) => m.id),
+      getSubject: async (id) => ({ subject: messages.find((m) => m.id === id)?.subject ?? "", receivedAt: messages.find((m) => m.id === id)?.receivedAt ?? "" }),
       getMessage: async (id) => {
         fetched.push(id);
         const m = messages.find((x) => x.id === id);
@@ -449,13 +450,13 @@ describe("runGmailExpenses", () => {
   });
 
   it("a Gmail failure fails the run and is recorded", async () => {
-    const gmail: GmailClient = { listMessageIds: async () => { throw new GmailError("Gmail HTTP 403: nope", 403); }, getMessage: async () => { throw new Error("unused"); } };
+    const gmail: GmailClient = { listMessageIds: async () => { throw new GmailError("Gmail HTTP 403: nope", 403); }, getMessage: async () => { throw new Error("unused"); }, getSubject: async () => { throw new Error("unused"); } };
     await assert.rejects(run(gmail, fakeLlm({}).llm), /403/);
     assert.equal(db.prepare(`SELECT last_status FROM gmail_state`).pluck().get(), "failure");
   });
 
   it("a deleted message is recorded as an error and skipped", async () => {
-    const gmail: GmailClient = { listMessageIds: async () => ["gone1"], getMessage: async () => { throw new GmailError("gone", 404); } };
+    const gmail: GmailClient = { listMessageIds: async () => ["gone1"], getMessage: async () => { throw new GmailError("gone", 404); }, getSubject: async () => { throw new Error("unused"); } };
     const s = await run(gmail, fakeLlm({}).llm);
     assert.equal(s.errors, 1);
     assert.equal(processed()[0].result, "error");
