@@ -21,6 +21,8 @@ const schema = z.object({
 
   // Shared password for the gym challenge page (/bypass/gym-challenge). Without it the page is off (404).
   GYM_PASSWORD: z.string().min(8, "must be at least 8 characters").optional(),
+  // Shared password for the photo timeline (/bypass/timeline). Without it the page is off (404).
+  TIMELINE_PASSWORD: z.string().min(8, "must be at least 8 characters").optional(),
 
   // Spotify. Optional so the server still starts before you add them;
   // the spotify-likes job reports a clear error until they are set.
@@ -177,6 +179,7 @@ export function redactedConfig(): Record<string, string | number | boolean | und
     GOOGLE_MAPS_API_KEY: config.GOOGLE_MAPS_API_KEY ? "***" : undefined,
     VOICE_OPEN_PHRASE: config.VOICE_OPEN_PHRASE ? "***" : undefined,
     GYM_PASSWORD: config.GYM_PASSWORD ? "***" : undefined,
+    TIMELINE_PASSWORD: config.TIMELINE_PASSWORD ? "***" : undefined,
     DASHBOARD_EMAILS: config.DASHBOARD_EMAILS.length ? `${config.DASHBOARD_EMAILS.length} email(s)` : "none",
   };
 }

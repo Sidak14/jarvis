@@ -67,8 +67,9 @@ app.get("/gym-challenge", (c) => c.redirect("/bypass/gym-challenge"));
 app.get("/gym-challenge/", (c) => c.redirect("/bypass/gym-challenge"));
 // A temporary guest list (its own page, not part of the dashboard).
 app.route("/invites", invitesRoutes);
-// The birthday photo timeline (media lives in data/timeline/).
-app.route("/timeline", timelineRoutes);
+// The birthday photo timeline, for friends: behind its own shared password (media lives in data/timeline/).
+app.route("/bypass/timeline", timelineRoutes);
+app.get("/timeline", (c) => c.redirect("/bypass/timeline"));
 // The home screen for the kitchen fridge (lights, garage, busy times). It checks who is asking itself (see fridge/access.ts).
 app.route("/dashboard", homeRoutes);
 app.get("/dashboard/", (c) => c.redirect("/dashboard"));

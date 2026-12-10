@@ -157,7 +157,7 @@ const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "calls", label: "Calls", href: "/calls" },
   { key: "home", label: "Home Assistant", href: "/home-assistant" },
   { key: "invites", label: "Invites", href: "/invites" },
-  { key: "timeline", label: "Timeline", href: "/timeline" },
+  { key: "timeline", label: "Timeline", href: "/bypass/timeline" },
   { key: "dashboard", label: "Dashboard", href: "/dashboard" },
 ];
 
