@@ -2,7 +2,7 @@ import type Database from "better-sqlite3";
 import { h, raw } from "../ui/html";
 import { REACTIONS, START, END, activity, challengeDays, closedReason, niceDay, photos, prs, records, standings, sydneyDay, workouts } from "./gym";
 
-// The page at /gym-challenge. It has its own small layout (no Jarvis navigation), because the people who open it are friends
+// The page at /bypass/gym-challenge. It has its own small layout (no Jarvis navigation), because the people who open it are friends
 // with a link, not me. All the styling and the little bit of script are inline so the page needs no other files.
 
 const MEDAL = ["🥇", "🥈", "🥉"];

@@ -12,12 +12,12 @@ import { addMember, closedReason, logPr, logWorkout, react, removeItem, restoreI
 import { gymPage } from "./page";
 import { MAX_PHOTO_BYTES, PHOTO_DIR, isPhotoFile, savePhoto } from "./photos";
 
-// /gym-challenge: a page for friends. It is NOT behind the dashboard login (they have no account). Instead it asks for one shared
+// /bypass/gym-challenge: a page for friends. It is NOT behind the dashboard login (they have no account). Instead it asks for one shared
 // password (GYM_PASSWORD in .env) and remembers it in a signed cookie for 30 days. Without GYM_PASSWORD the page is off (404).
 // Writes are same-site only and rate limited per visitor. Cloudflare Access must let this path through (see README).
 
 export const gymRoutes = new Hono();
-const BASE = "/gym-challenge";
+const BASE = "/bypass/gym-challenge";
 const COOKIE = "gym_session";
 const DAYS_30 = 30 * 24 * 3600;
 

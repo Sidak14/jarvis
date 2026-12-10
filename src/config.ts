@@ -19,7 +19,7 @@ const schema = z.object({
   // Public hostname of the Cloudflare tunnel (used to accept dashboard requests from it).
   PUBLIC_HOST: z.string().min(1).default("jarvis.gurveerkhalsa.com"),
 
-  // Shared password for the gym challenge page (/gym-challenge). Without it the page is off (404).
+  // Shared password for the gym challenge page (/bypass/gym-challenge). Without it the page is off (404).
   GYM_PASSWORD: z.string().min(8, "must be at least 8 characters").optional(),
 
   // Spotify. Optional so the server still starts before you add them;
@@ -108,7 +108,7 @@ const schema = z.object({
   GOOGLE_MAPS_API_KEY: z.string().min(10).optional(),
   VAPI_API_KEY: z.string().min(10).optional(),
   VAPI_PHONE_NUMBER_ID: z.string().min(10).optional(),
-  /** Vapi sends this as "Authorization: Bearer <secret>" to /voice/*. At least 32 characters. */
+  /** Vapi sends this as "Authorization: Bearer <secret>" to the voice routes. At least 32 characters. */
   VAPI_WEBHOOK_SECRET: z.string().min(32, "must be at least 32 characters").optional(),
   /** Optional: id of a Bearer-token credential made in the Vapi dashboard. Without it the secret is sent as a header Vapi stores. */
   VAPI_CREDENTIAL_ID: z.string().min(5).optional(),
@@ -119,7 +119,7 @@ const schema = z.object({
   VOICE_MONTHLY_CAP_USD: z.coerce.number().positive().default(10),
   /** dry = the voice tools say what they would do to Home Assistant but change nothing. */
   VOICE_HA_WRITES: z.enum(["dry", "live"]).default("dry"),
-  /** The path Vapi calls: /voice/* works only if Cloudflare lets it through; /webhook/voice/* is covered by the existing webhook bypass. */
+  /** The path Vapi calls: /bypass/voice (the /bypass/* policy) or /webhook/voice (the webhook bypass). */
   VOICE_PATH_PREFIX: z.string().regex(/^\/[a-z/]+$/).default("/webhook/voice"),
 
   // Google Sheets for expenses. Optional: without them expenses are stored and the sync waits.

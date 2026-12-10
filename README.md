@@ -25,7 +25,7 @@ npm start
 
 | Route | Auth | Notes |
 | --- | --- | --- |
-| `GET /health` | none | `{"ok":true}` |
+| `GET /bypass/health` | none | `{"ok":true}` |
 | `GET /` | none | jobs and the 20 latest runs (no logs shown) |
 | `POST /webhook/:name` | `Authorization: Bearer <WEBHOOK_SECRET>` | runs job `:name` now. 401 bad/missing secret, 404 unknown job, 202 started |
 
@@ -385,7 +385,7 @@ setup) are the only files that know Vapi.
 phone <-> Twilio number <-> Vapi (speech-to-text, LLM, text-to-speech)
                                | HTTPS, Authorization: Bearer <VAPI_WEBHOOK_SECRET>
                                v
-                 Jarvis POST /voice/tools  and  /voice/events   (also under /webhook/voice)
+                 Jarvis POST /bypass/voice/tools  and  /bypass/voice/events   (also under /webhook/voice)
                                v
             tool registry (src/voice/registry.ts) -> Home Assistant / Calendar / expenses / plans / Spotify
 ```
@@ -440,18 +440,18 @@ phone <-> Twilio number <-> Vapi (speech-to-text, LLM, text-to-speech)
 
 **Environment (`.env`, never in git):** `VAPI_API_KEY`, `VAPI_PHONE_NUMBER_ID`, `VAPI_WEBHOOK_SECRET` (32+ characters, Vapi sends
 it as a bearer token), `OWNER_PHONE` (E.164, `+614...`), `VOICE_OPEN_PHRASE` (the words that let voice open the garage), `VOICE_MONTHLY_CAP_USD=10`,
-`VOICE_HA_WRITES=dry|live`, `VOICE_ENABLED=true|false`, `VOICE_PATH_PREFIX` (`/voice`; Cloudflare must let it through without a
-login), optional `VAPI_CREDENTIAL_ID` (a Bearer credential made in the Vapi dashboard; without it the secret is sent as a header
+`VOICE_HA_WRITES=dry|live`, `VOICE_ENABLED=true|false`, `VOICE_PATH_PREFIX` (`/bypass/voice`; covered by the
+`/bypass/*` policy), optional `VAPI_CREDENTIAL_ID` (a Bearer credential made in the Vapi dashboard; without it the secret is sent as a header
 Vapi stores). Home Assistant's `secrets.yaml` holds `jarvis_webhook_authorization` (`Bearer <WEBHOOK_SECRET>`).
 
 **Commands**
 - `npm run voice:push`: make Vapi match `voice/assistant.json` plus the tool registry (creates or updates the assistant, points the
   number at Jarvis, saves ids in `voice/.vapi-ids.json`). `-- --dry` prints what it would send, secrets hidden. Run it after changing
   a tool, the prompt, the voice or the model. The code is the source of truth, never the Vapi dashboard.
-- **Switch it off quickly:** `VOICE_ENABLED=false` and restart: every `/voice` request gets a polite refusal and no alert calls are
+- **Switch it off quickly:** `VOICE_ENABLED=false` and restart: every voice request gets a polite refusal and no alert calls are
   made. Dry/live: edit `VOICE_HA_WRITES` and restart.
 
-## Gym challenge (December, for friends): `/gym-challenge`
+## Gym challenge (December, for friends): `/bypass/gym-challenge`
 
 A page for a friends' gym challenge: log a workout (one counts per person per day) with an optional photo (workout screenshot or
 progress pic), leaderboard with the two fewest highlighted as the forfeit zone, who went each day, photo feed, reactions, lift PRs
@@ -461,7 +461,7 @@ locks and shows the final result. Code is in `src/gym/` (`gym.ts` rules, `page.t
 - It is **not** behind the dashboard login. It asks for one shared password (`GYM_PASSWORD` in `.env`, 8+ characters) and remembers it
   in a signed cookie for 30 days (changing the password logs everyone out). Wrong guesses are limited to 10 per 10 minutes per
   visitor. Without `GYM_PASSWORD` the page is off (404).
-- Cloudflare Access must allow the path `jarvis.gurveerkhalsa.com/gym-challenge*` without login (a Bypass policy, like the webhooks).
+- It is public through the `/bypass/*` policy. The old `/gym-challenge` address redirects here.
 - Photos are saved shrunk to JPEG in `data/gym/` (uses macOS `sips`), max 12 MB each. Writes are same-site only and rate limited
   per visitor (60 changes, 10 photos, per 10 minutes).
 - A PR is a lift whose estimated one-rep max (Epley) beats that person's earlier ones for the same exercise; the first lift of an
@@ -469,7 +469,8 @@ locks and shows the final result. Code is in `src/gym/` (`gym.ts` rules, `page.t
 
 ## Notes
 
-The dashboard (`GET /`) and `/spotify` are behind Cloudflare Access. `/health`,
-`/webhook/*` and `/fridge` (code-locked, see above) are the only public routes; the webhook needs the bearer secret. As a second
+The dashboard (`GET /`) and `/spotify` are behind Cloudflare Access. Public routes are `/webhook/*` (needs the bearer
+secret) and `/bypass/*`, which has one Cloudflare Access Bypass policy. To add a public route, mount it under `/bypass/` in
+`src/app.ts` and give it its own authentication: nothing in front of it checks who is asking. As a second
 check, tunnel requests to `/spotify` are only served if they arrive on `PUBLIC_HOST` and carry
 the `Cf-Access-Jwt-Assertion` header. That header is checked for presence only, not verified.

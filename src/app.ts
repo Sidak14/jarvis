@@ -12,6 +12,7 @@ import { voiceRoutes } from "./voice/routes";
 import { calendarRoutes, plansRoutes } from "./plans/routes";
 import { triggerJob } from "./runner";
 import { spotifyRoutes } from "./spotify/routes";
+import { timelineRoutes } from "./timeline/routes";
 import { uiRoutes } from "./ui/routes";
 import { getWebhook } from "./webhooks";
 
@@ -42,13 +43,17 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-// Voice (Vapi calls these with its own bearer secret; see voice/routes.ts). Mounted under both prefixes, so whichever one
-// Cloudflare lets through works: /webhook/voice is covered by the webhook bypass, /voice needs its own.
+// Public routes live under /bypass/<name>: one Cloudflare Access Bypass policy on /bypass/* covers all of them, so each one
+// must do its own authentication (or be harmless). /webhook/* has its own bypass.
+
+// Voice (Vapi calls these with its own bearer secret; see voice/routes.ts).
 app.route("/webhook/ha", haWebhookRoutes);
 app.route("/webhook/voice", voiceRoutes);
-app.route("/voice", voiceRoutes);
+app.route("/bypass/voice", voiceRoutes);
+app.route("/voice", voiceRoutes); // old address: remove once Vapi calls /bypass/voice
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.get("/bypass/health", (c) => c.json({ ok: true }));
+app.get("/health", (c) => c.json({ ok: true })); // old address
 
 // Spotify dashboard, login and manual run. Local-only (see spotify/routes.ts).
 app.route("/spotify", spotifyRoutes);
@@ -56,9 +61,14 @@ app.route("/gmail", gmailRoutes);
 app.route("/plans", plansRoutes);
 app.route("/calendar", calendarRoutes);
 // The December gym challenge, for friends: open to anyone with the secret link (see gym/routes.ts).
-app.route("/gym-challenge", gymRoutes);
+app.route("/bypass/gym-challenge", gymRoutes);
+// Old address, so links friends already have still work.
+app.get("/gym-challenge", (c) => c.redirect("/bypass/gym-challenge"));
+app.get("/gym-challenge/", (c) => c.redirect("/bypass/gym-challenge"));
 // A temporary guest list (its own page, not part of the dashboard).
 app.route("/invites", invitesRoutes);
+// The birthday photo timeline (media lives in data/timeline/).
+app.route("/timeline", timelineRoutes);
 // The home screen for the kitchen fridge (lights, garage, busy times). It checks who is asking itself (see fridge/access.ts).
 app.route("/dashboard", homeRoutes);
 app.get("/dashboard/", (c) => c.redirect("/dashboard"));

@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-// The December gym challenge (page at /gym-challenge, see routes.ts). Everything about members, workouts, photos, PRs and
+// The December gym challenge (page at /bypass/gym-challenge, see routes.ts). Everything about members, workouts, photos, PRs and
 // the leaderboard lives here, with no web code, so it can be tested on its own.
 //
 // Rules: one workout counts per person per day (a second log that day only adds a note or a photo to it). The two people with the
