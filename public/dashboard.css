@@ -82,7 +82,8 @@ pre { margin: 0; padding: var(--s3) var(--s4); background: var(--surface-2); bor
 .auto { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--muted); cursor: pointer; }
 .auto input { width: 18px; height: 18px; accent-color: var(--accent); }
 @media (min-width: 720px) {
-  .nav { flex: 0 1 auto; order: 0; margin: 0; padding: 0; }
+  /* logo and auto-refresh on the first line, the links below, wrapping to fit any width */
+  .nav { flex-wrap: wrap; overflow: visible; margin: 0 calc(var(--s3) * -1); padding: 0; }
   .auto { margin-left: auto; }
 }
 .page { max-width: var(--max); margin: 0 auto; padding: var(--s5) var(--s4) var(--s7); display: grid; gap: var(--s5); }

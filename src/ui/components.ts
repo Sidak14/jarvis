@@ -146,7 +146,7 @@ export function BarList(items: { label: string; value: number; text: Part }[]): 
 }
 
 // ---- The page shell
-export type NavKey = "overview" | "expenses" | "plans" | "spotify" | "invoices" | "jobs" | "calls" | "home" | "invites" | "timeline" | "dashboard";
+export type NavKey = "overview" | "expenses" | "plans" | "spotify" | "invoices" | "jobs" | "calls" | "home" | "invites" | "dashboard";
 const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "overview", label: "Overview", href: "/" },
   { key: "expenses", label: "Expenses", href: "/expenses" },
@@ -157,12 +157,11 @@ const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "calls", label: "Calls", href: "/calls" },
   { key: "home", label: "Home Assistant", href: "/home-assistant" },
   { key: "invites", label: "Invites", href: "/invites" },
-  { key: "timeline", label: "Timeline", href: "/bypass/timeline" },
   { key: "dashboard", label: "Dashboard", href: "/dashboard" },
 ];
 
 /** Bump when dashboard.css / dashboard.js change, so browsers fetch the new files. */
-export const ASSET_VERSION = "3";
+export const ASSET_VERSION = "4";
 
 export function PageLayout(opts: { title: string; active: NavKey | null; body: Html; now: Date; subtitle?: string; bare?: boolean }): string {
   const nav = NAV.map((n) => h`<a href="${n.href}"${raw(opts.active === n.key ? ` aria-current="page"` : "")}>${n.label}</a>`);

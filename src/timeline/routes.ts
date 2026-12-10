@@ -11,7 +11,7 @@ import { sameSite } from "../ui/settings";
 
 // /bypass/timeline: the birthday photo timeline, for friends. It is NOT behind the dashboard login. It asks for one shared
 // password (TIMELINE_PASSWORD in .env) and remembers it in a signed cookie for 30 days. Without TIMELINE_PASSWORD it is off (404).
-// The page and its media are in data/timeline/ (not in git): index.html, data.js, thumbs/NNN.jpg, view/NNN.jpg|mp4
+// The page and its media are in data/timeline/ (not in git): index.html, data.js, other.js (photos left off the timeline), thumbs/NNN.jpg, view/NNN.jpg|mp4
 
 const DIR = path.join(ROOT, "data", "timeline");
 const BASE = "/bypass/timeline";
@@ -107,5 +107,5 @@ function send(c: Context, name: string) {
 }
 
 // Only these exact names can be asked for.
-timelineRoutes.get("/files/:file{data\\.js}", (c) => send(c, c.req.param("file")));
+timelineRoutes.get("/files/:file{(data|other)\\.js}", (c) => send(c, c.req.param("file")));
 timelineRoutes.get("/files/:dir{(thumbs|view)}/:file{\\d{3}\\.(jpg|mp4)}", (c) => send(c, path.join(c.req.param("dir"), c.req.param("file"))));
