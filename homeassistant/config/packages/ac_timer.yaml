@@ -3,12 +3,111 @@
 # Jarvis restarts, and restore: true means a restart of Home Assistant keeps it too (a timer that ran out meanwhile fires on startup).
 # When it finishes the AC is switched off; if the AC does not answer (Actron's cloud is needed to switch it), it tries again twice.
 
+# BACKUP on the AC itself: when this timer starts, the AC's own timer (the one in the Actron app, kept on the unit) is set to the next
+# 30-minute step above the length (50 min -> 60, 60 -> 90, 10 -> 30). If the Mac or Home Assistant is down, the AC still switches itself off. When
+# this timer ends or is cancelled the backup is cleared, so it can't switch the AC off later by surprise. The command, found by
+# watching the app: PUT .../rest/v0/device/<block>_0_2_4 with {"DA":{"Action-Start-Timer-Minutes": 90}} (null cancels).
+# Needs actron_username and actron_password in secrets.yaml (python3 -I ~/jarvis/homeassistant/actron/secrets_from_env.py).
+
+rest_command:
+  actron_signin:
+    url: https://que.actronair.com.au/api/v0/bc/signin
+    method: post
+    username: !secret actron_username
+    password: !secret actron_password
+    timeout: 20
+  actron_timer:
+    url: "https://que.actronair.com.au/rest/v0/device/ACONNECT001EC04A75DB_0_2_4?user_access_token={{ token }}"
+    method: put
+    content_type: application/json
+    payload: '{"DA":{"Action-Start-Timer-Minutes":{{ minutes }}}}'
+    timeout: 20
+
+script:
+  ac_backup_timer:
+    alias: Set or clear the AC's own backup timer
+    description: "minutes: a number, or empty to clear. Signs in to Actron's cloud (it answers 503 now and then), up to 4 tries."
+    fields:
+      minutes:
+        description: Minutes until the AC switches itself off, or empty to cancel
+    mode: restart
+    sequence:
+      - repeat:
+          count: 4
+          sequence:
+            - action: rest_command.actron_signin
+              response_variable: login
+              continue_on_error: true
+            - if:
+                - condition: template
+                  value_template: "{{ login is defined and login.status == 200 }}"
+              then:
+                - action: rest_command.actron_timer
+                  data:
+                    token: >-
+                      {% set c = login.content %}{{ (c if c is mapping else c | from_json).value.userAccessToken }}
+                    minutes: "{{ minutes if minutes else 'null' }}"
+                  response_variable: sent
+                  continue_on_error: true
+                - if:
+                    - condition: template
+                      value_template: "{{ sent is defined and sent.status == 200 }}"
+                  then:
+                    - stop: backup timer sent
+            - delay: "00:00:08"
+      - action: persistent_notification.create
+        data:
+          title: AC backup timer
+          message: Could not reach Actron's cloud to set or clear the AC's own backup timer.
+
 timer:
   ac_off:
     name: AC off timer
     restore: true
 
 automation:
+  - id: ac_off_timer_started_backup
+    alias: AC off timer started, set the AC's own backup timer to the next 30 minutes above it
+    triggers:
+      - trigger: event
+        event_type: timer.started
+        event_data:
+          entity_id: timer.ac_off
+    actions:
+      - action: script.ac_backup_timer
+        data:
+          minutes: >-
+            {% set m = ((state_attr('timer.ac_off', 'duration') | as_timedelta).total_seconds() / 60) | round(0, 'ceil') | int %}
+            {{ ((m // 30) + 1) * 30 }}
+
+  - id: ac_off_timer_ended_clear_backup
+    alias: AC off timer ended or cancelled, clear the AC's own backup timer
+    triggers:
+      - trigger: event
+        id: finished
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.ac_off
+      - trigger: event
+        id: cancelled
+        event_type: timer.cancelled
+        event_data:
+          entity_id: timer.ac_off
+    actions:
+      - delay: "00:01:30"    # after the off command above has had its tries
+      # If it finished but the AC is still on (Actron's cloud never answered), leave the backup in place: it is the last resort.
+      - if:
+          - condition: trigger
+            id: finished
+          - condition: state
+            entity_id: switch.aconnect001ec04a75db_power
+            state: "on"
+        then:
+          - stop: AC still on, backup timer left running
+      - action: script.ac_backup_timer
+        data:
+          minutes: ""
+
   - id: ac_off_cancels_timer
     alias: AC switched off, cancel its off timer
     triggers:
