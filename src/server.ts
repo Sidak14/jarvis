@@ -9,6 +9,7 @@ import { registerPlans } from "./jobs/plans";
 import { registerTelegram, startTelegramBot } from "./jobs/telegram";
 import { registerVoice } from "./jobs/voice";
 import { registerChats } from "./jobs/chats";
+import { registerBackup } from "./jobs/backup";
 import { registerHeartbeat } from "./jobs/heartbeat";
 import { registerSpotifyLikes } from "./jobs/spotify-likes";
 import { stopAllJobs } from "./runner";
@@ -24,6 +25,7 @@ registerTelegram();
 registerPlans();
 registerVoice();
 registerChats();
+registerBackup();
 
 const stopBot = startTelegramBot();
 

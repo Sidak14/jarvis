@@ -107,8 +107,8 @@ export async function sendMail(cfg: MailConfig, message: MailMessage, now: Date 
     : net.connect({ host: cfg.host, port: cfg.port });
   socket.setTimeout(120_000, () => socket.destroy(new MailError("sending the email took too long")));
   const talk = conversation(socket);
-  const expect = async (codes: number[], what: string) => {
-    const r = await talk.next();
+  const expect = async (codes: number[], what: string, waitMs?: number) => {
+    const r = await talk.next(waitMs);
     if (!codes.includes(r.code)) throw new MailError(`the mail server refused ${what} (${r.code}${r.code === 535 ? ": wrong username or app password" : ""})`);
     return r;
   };
@@ -125,7 +125,7 @@ export async function sendMail(cfg: MailConfig, message: MailMessage, now: Date 
     talk.send("DATA");
     await expect([354], "the message");
     socket.write(mime.replace(/\r\n\./g, "\r\n..") + ".\r\n");
-    await expect([250], "the message");
+    await expect([250], "the message", 100_000); // Gmail answers only once the whole attachment has arrived: a few MB can take over 30 seconds
     talk.send("QUIT");
   } finally {
     socket.destroy();

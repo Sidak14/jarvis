@@ -347,6 +347,20 @@ step, no framework, no external fonts, scripts or analytics. Times are Australia
   tagged `invoices`, `plans`, `categorising` or `log`; spend from before tagging shows as "earlier or untagged".
 - **Changing the CSS or JS:** bump `ASSET_VERSION` in `src/ui/components.ts` so browsers fetch the new file.
 
+## Monthly backup of what is not on GitHub (`src/backup/`, job `backup`)
+
+On the **1st of every month at 3 am Sydney time** (or "Run now" on the Jobs page) Jarvis makes **one** `jarvis-backup-<date>.tar.gz` (about 8 MB):
+the secrets (`.env`, the Google service account, the Vapi ids, Home Assistant's `secrets.yaml`, `data/profile.md`), the database **without
+the plan tables** (the calendar already has confirmed plans; the chat text belongs to other people), the photo timeline's page, data and
+thumbnails (not the full-size photos, which were made from the originals in `~/Downloads`), and the Home Assistant pairings (`.storage`,
+`zigbee.db`). `RESTORE.txt` inside says where each file goes. **It is not encrypted.**
+
+- It is saved to **iCloud Drive / Jarvis Backups** (the latest 12 are kept; `BACKUP_DIR` changes the folder) and emailed to `MAIL_USER`.
+- **Old emails:** only after the new archive was built and checked, saved to iCloud, emailed, and seen in the mailbox, Jarvis moves
+  *earlier months'* "Jarvis backup <date>: ..." emails (from and to you, nothing else) to the Gmail **Trash** (kept 30 days by Gmail) over
+  IMAP with the same app password. If any step fails it deletes nothing, the job shows as failed, and Telegram says why.
+- A backup too big for Gmail (over 17 MB) is still saved to iCloud and the job reports it.
+
 ## Home screen (Samsung Family Hub): `/dashboard`
 
 One page for the kitchen fridge, 1080x1920 portrait (it scales to other screens): the **next 7 days** (times you are busy, from

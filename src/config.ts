@@ -102,6 +102,8 @@ const schema = z.object({
   MAIL_PORT: z.coerce.number().int().positive().default(465),
   // The Brother printer/scanner on the home network (192.168.4.24). Without it, print and scan are off (Telegram and /dashboard/print).
   PRINTER_HOST: z.string().min(1).optional(),
+  // Where the monthly backup is also saved (a folder in iCloud Drive, so a copy leaves this Mac). Default: iCloud Drive/Jarvis Backups.
+  BACKUP_DIR: z.string().min(1).optional(),
   // Home Assistant (local, on this Mac). Optional: without a token the fridge page cannot show or switch lights.
   HA_URL: z.url().default("http://127.0.0.1:8123"),
   HA_TOKEN: z.string().min(1).optional(),
