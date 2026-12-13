@@ -13,6 +13,8 @@ export const HELP = `Jarvis commands
 /log <day> <amount> <where> - add an expense by hand, e.g. /log yesterday 45 at Star Casino
 /recent - your last 10 expenses and their categories
 /recat <id> <number> - change a category (numbers are in /recent)
+/scan - scan what is on the printer glass or in its feeder (add: black and white, both sides)
+Send me a PDF or picture, then reply to it with "print it" (add choices: 2 copies, black and white, single-sided)
 /plans - plans found in your chats (more: /undo /addback /addanyway /keep /remove, with a plan code like P-0001)
 /help - this list
 

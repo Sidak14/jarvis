@@ -24,6 +24,9 @@ export const updateSchema = z.looseObject({
     .looseObject({
       message_id: z.number().int(),
       text: z.string().optional(),
+      caption: z.string().optional(),
+      document: z.looseObject({ file_id: z.string(), file_name: z.string().optional(), mime_type: z.string().optional(), file_size: z.number().optional() }).optional(),
+      photo: z.array(z.looseObject({ file_id: z.string(), file_size: z.number().optional(), width: z.number().optional(), height: z.number().optional() })).optional(),
       chat: z.looseObject({ id: z.number(), type: z.string() }),
       from: z.looseObject({ id: z.number() }).optional(),
       reply_to_message: z.looseObject({ message_id: z.number().int() }).optional(),
@@ -55,6 +58,11 @@ export interface TelegramApi {
   answerCallbackQuery(callbackId: string, text?: string): Promise<void>;
   /** Remove the buttons from a message (after it has been answered). */
   clearButtons(chatId: number, messageId: number): Promise<void>;
+  /** Where a file the owner sent can be downloaded from (Telegram only allows files up to 20 MB). */
+  getFile(fileId: string): Promise<{ filePath: string; size?: number }>;
+  downloadFile(filePath: string): Promise<Buffer>;
+  /** Send a file (e.g. a scan) to a chat. Returns the message id. */
+  sendDocument(chatId: number, data: Buffer, filename: string, caption?: string): Promise<number>;
 }
 
 export function createTelegramApi(opts: {
@@ -116,6 +124,48 @@ export function createTelegramApi(opts: {
     },
     async answerCallbackQuery(callbackId, text) {
       await call("answerCallbackQuery", { callback_query_id: callbackId, ...(text ? { text } : {}) });
+    },
+    async getFile(fileId) {
+      const r = await call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
+      if (!r.file_path) throw new TelegramError("Telegram getFile: no file path (the file may be over 20 MB)");
+      return { filePath: r.file_path, size: r.file_size };
+    },
+    async downloadFile(filePath) {
+      recordApiCall(db, "telegram");
+      let res: Response;
+      try {
+        res = await fetchFn(`https://api.telegram.org/file/bot${token}/${filePath}`, { signal: AbortSignal.timeout(60_000) });
+      } catch (err) {
+        throw new TelegramError(`Telegram download: network error (${(err as Error).name})`);
+      }
+      if (!res.ok) throw new TelegramError(`Telegram download failed: HTTP ${res.status}`, res.status);
+      return Buffer.from(await res.arrayBuffer());
+    },
+    async sendDocument(chatId, data, filename, caption) {
+      // A scan takes a while, and by the time it is ready the connection to Telegram that was kept open for reuse has often
+      // been closed on their side, so the first try can fail. A file is not like a short message: it is not retried by the
+      // outbox, so try again here on a fresh connection.
+      let last = "";
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        recordApiCall(db, "telegram");
+        const form = new FormData();
+        form.set("chat_id", String(chatId));
+        if (caption) form.set("caption", caption.slice(0, 900));
+        form.set("document", new Blob([new Uint8Array(data)]), filename);
+        let res: Response;
+        try {
+          res = await fetchFn(`https://api.telegram.org/bot${token}/sendDocument`, { method: "POST", body: form, signal: AbortSignal.timeout(120_000) });
+        } catch (err) {
+          const cause = (err as { cause?: { code?: string } }).cause?.code;
+          last = `network error (${(err as Error).name}${cause ? ` ${cause}` : ""})`;
+          if (attempt < 3) await new Promise((r) => setTimeout(r, 1500 * attempt));
+          continue;
+        }
+        const json = (await res.json().catch(() => ({}))) as { ok?: boolean; result?: { message_id: number }; description?: string };
+        if (!res.ok || !json.ok || !json.result) throw new TelegramError(`Telegram sendDocument failed: HTTP ${res.status} ${String(json.description ?? "").replace(token, "***").slice(0, 150)}`, res.status);
+        return json.result.message_id;
+      }
+      throw new TelegramError(`Telegram sendDocument: ${last}`);
     },
     async clearButtons(chatId, messageId) {
       await call("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });

@@ -12,6 +12,7 @@ import { applyReply, findExpenseByQuestionMessage, recategorise } from "./questi
 import { CATEGORIES, INCOMING_PER_MINUTE, MAX_INCOMING_CHARS, POLL_TIMEOUT_SECONDS, SKIP_NUMBER } from "./settings";
 import { bumpState, getState, setState } from "./state";
 import { formatWhen } from "./time";
+import type { PrintHooks } from "../print/telegram";
 
 // The bot talks to ONE person: the owner. Every update from anyone else is dropped silently.
 // What the owner types is data. The only things it can do are: run one of a short list of fixed
@@ -48,6 +49,8 @@ export interface BotDeps {
   onLogged?: () => void;
   /** Plans: /undo, /addback, /addanyway, /keep, /remove, /plans. Returns null if `word` is not one of them. */
   planCommand?: (word: string, arg: string) => Promise<string | null>;
+  /** Print and scan (files sent to the bot, "print it" replies, "scan"). Off when there is no printer set up. */
+  print?: PrintHooks;
   now?: () => Date;
   log?: (message: string) => void;
 }
@@ -95,8 +98,12 @@ export async function handleUpdate(deps: BotDeps, raw: unknown): Promise<void> {
 
   const message = update.message;
   if (!message) return;
+  if (deps.print && (message.document || (message.photo && message.photo.length))) {
+    await deps.print.onFile(message);
+    return;
+  }
   const text = (message.text ?? "").trim();
-  if (!text) return; // photos, stickers and so on: nothing to do
+  if (!text) return; // stickers and so on: nothing to do
 
   if (text.length > MAX_INCOMING_CHARS) {
     notify(`That message is too long (the limit is ${MAX_INCOMING_CHARS} characters). Nothing was saved.`);
@@ -111,6 +118,10 @@ export async function handleUpdate(deps: BotDeps, raw: unknown): Promise<void> {
         if (planReply) notify(planReply); // "" = the command already sent its own message
         return;
       }
+    }
+    if (word === "/scan" && deps.print) {
+      await deps.print.onScan(text);
+      return;
     }
     if (word === "/log") {
       notify(await logCommand(deps, text.slice(word.length).trim(), now));
@@ -129,6 +140,13 @@ export async function handleUpdate(deps: BotDeps, raw: unknown): Promise<void> {
       return;
     }
     notify(runCommand(db, word, now));
+    return;
+  }
+
+  // A reply to a file I was sent ("print it"), or a request to scan.
+  if (deps.print && message.reply_to_message && (await deps.print.onReply(message.reply_to_message.message_id, text))) return;
+  if (deps.print && text.length <= 200 && /\bscan\b/i.test(text)) {
+    await deps.print.onScan(text);
     return;
   }
 

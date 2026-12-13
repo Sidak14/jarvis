@@ -174,3 +174,16 @@ button { font-family: inherit; cursor: pointer; color: inherit; } /* (no .home h
 .ac-zone { min-height: 0; padding: 1rem 2rem; display: flex; align-items: center; justify-content: space-between; text-align: left; }
 .ac-zone-temp { font-size: 3.2rem; font-weight: 500; color: #a9aeb8; }
 .ac-zone.current .ac-zone-temp { color: #f6c766; }
+
+/* ---- print and scan */
+.pr-choose { width: 100%; margin-bottom: 1rem; }
+.pr-name { margin: 0 0 0.6rem; font-size: 2.2rem; color: #a9aeb8; word-break: break-all; }
+.pr-copies { margin-bottom: 0.6rem; }
+.pr-copies .ac-small { min-height: 9rem; }
+.pr-count { font-size: 7rem; font-weight: 600; line-height: 1; color: #f6c766; text-align: center; }
+.rk-go { background: #3b2f16; border-color: #f2b84b; color: #f6c766; }
+.pr-go { width: 100%; margin: 1.6rem 0 0.8rem; }
+.pr-note { margin: 0 0 1rem; font-size: 2rem; color: #8a909c; }
+.pr-scan-title { margin-top: 2.4rem; }
+.pr-email { width: 100%; min-height: 8rem; margin-bottom: 0.6rem; padding: 0 2rem; box-sizing: border-box; border-radius: 2.2rem; border: 0.15rem solid #2c3038; background: #1e2229; color: #f2efe8; font-size: 2.6rem; -webkit-user-select: text; user-select: text; }
+.pr-email:focus { outline: 0.3rem solid #f2b84b; }

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Hono, type Context } from "hono";
 import { config, ROOT } from "../config";
@@ -10,9 +11,16 @@ import { checkAccess, dashboardLogin, type AccessDeps } from "./access";
 import { parseAcCommand } from "./ac";
 import type { GarageAction } from "./garage";
 import { CAMERAS, cameraById } from "./cameras";
+import { printService } from "../print";
+import { mailer } from "../mail";
+import { isEmailAddress } from "../mail/smtp";
+import { telegramApi } from "../telegram";
+import { MAX_COPIES } from "../print/parse";
 import { haClient, type HaClient } from "./ha";
 import { ALL_LIGHTS, LIGHTS, lightById } from "./lights";
-import { acPage, camerasPage, homePage, lightsPage, tvPage } from "./page";
+import type { PrintService } from "../print/service";
+import { describeOutcome, problemText } from "../print/telegram";
+import { acPage, camerasPage, homePage, lightsPage, printPage, tvPage } from "./page";
 import { isTvKey } from "./tv";
 import { weekBusy, type DayBusy } from "./week";
 
@@ -33,6 +41,8 @@ export interface HomeDeps {
   people: () => Person[];
   /** The next 7 days of busy times, or an error message for the page. */
   week: () => Promise<DayBusy[]>;
+  /** The printer and scanner, and how a finished scan reaches the owner (Telegram). Without it the Print page says it isn't set up. */
+  print?: { service: PrintService; sendScan: (pdf: Buffer, name: string, caption: string) => Promise<void>; sendEmail?: (to: string, pdf: Buffer, name: string, how: string) => Promise<void> } | null;
   publicDir?: string;
 }
 
@@ -45,6 +55,7 @@ const ASSETS: Record<string, string> = {
   "tv.js": JS,
   "cameras.js": JS,
   "ac.js": JS,
+  "print.js": JS,
 };
 
 /** A camera picture is kept this long, so a few screens watching do not each ask the camera. */
@@ -72,6 +83,7 @@ export function createHomeApp(deps: HomeDeps): Hono {
   app.get("/tv", (c) => c.html(tvPage()));
   app.get("/cameras", (c) => c.html(camerasPage()));
   app.get("/ac", (c) => c.html(acPage()));
+  app.get("/print", (c) => c.html(printPage()));
 
   app.get("/assets/:file", (c) => {
     const name = c.req.param("file");
@@ -203,6 +215,60 @@ export function createHomeApp(deps: HomeDeps): Hono {
     return c.json({ ok: true });
   });
 
+  // Print and scan. A file is uploaded from the page, saved for the length of the job, and deleted.
+  const MAX_UPLOAD = 25 * 1024 * 1024;
+  app.get("/api/print", (c) => c.json({ on: Boolean(deps.print) }));
+  app.post("/api/print", async (c) => {
+    if (!fromOurPage(c)) return c.json({ error: "bad request" }, 403);
+    if (!deps.print) return c.json({ error: "Printing isn't set up (PRINTER_HOST)" }, 503);
+    if (Number(c.req.header("content-length") ?? 0) > MAX_UPLOAD) return c.json({ error: "That file is over 25 MB." }, 413);
+    const form = await c.req.parseBody().catch(() => null);
+    const file = form?.file;
+    if (!form || typeof file === "string" || !file || typeof (file as File).arrayBuffer !== "function") return c.json({ error: "Choose a file first." }, 400);
+    const copies = Math.round(Number(form.copies));
+    const color = form.color === "color" || form.color === "mono" ? form.color : "auto";
+    if (!Number.isInteger(copies) || copies < 1 || copies > MAX_COPIES) return c.json({ error: `Copies must be 1 to ${MAX_COPIES}.` }, 400);
+    const name = String((file as File).name || "upload").replace(/[^\w .()+-]/g, "_").slice(0, 80);
+    const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-upload-")), "file");
+    try {
+      const bytes = Buffer.from(await (file as File).arrayBuffer());
+      if (bytes.length > MAX_UPLOAD) return c.json({ error: "That file is over 25 MB." }, 413);
+      fs.writeFileSync(tmp, bytes);
+      const out = await deps.print.service.print(tmp, name, { copies, color, duplex: form.sides !== "single" });
+      const who = checkAccess(c, deps.access);
+      console.log(`[home] print ${name} (${who.verdict}${who.email ? ` ${who.email}` : ""}): ${describeOutcome(out)}`);
+      return c.json({ ok: true, message: `Sent to the printer: ${describeOutcome(out)}` });
+    } catch (err) {
+      console.error("[home] print failed:", (err as Error).message);
+      return c.json({ error: problemText(err) }, 502);
+    } finally {
+      fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+    }
+  });
+  app.post("/api/scan", async (c) => {
+    if (!fromOurPage(c)) return c.json({ error: "bad request" }, 403);
+    if (!deps.print) return c.json({ error: "Scanning isn't set up (PRINTER_HOST)" }, 503);
+    const body = (await c.req.json().catch(() => null)) as { color?: unknown; duplex?: unknown } | null;
+    const color = body?.color !== false;
+    const duplex = body?.duplex === true;
+    // An email address means "email it there instead of Telegram". Checked first, so a wrong address doesn't waste a scan.
+    const to = typeof (body as { email?: unknown } | null)?.email === "string" ? ((body as { email: string }).email).trim() : "";
+    if (to && !isEmailAddress(to)) return c.json({ error: "That doesn't look like an email address." }, 400);
+    if (to && !deps.print.sendEmail) return c.json({ error: "Email isn't set up (MAIL_USER and MAIL_APP_PASSWORD in .env)." }, 503);
+    try {
+      const out = await deps.print.service.scan({ color, duplex });
+      const how = `from the ${out.source === "Feeder" ? "document feeder" : "glass"}, ${color ? "colour" : "black and white"}`;
+      if (to) await deps.print.sendEmail!(to, out.pdf, out.name, how);
+      else await deps.print.sendScan(out.pdf, out.name, `Scanned ${how}.`);
+      const who = checkAccess(c, deps.access);
+      console.log(`[home] scan (${who.verdict}${who.email ? ` ${who.email}` : ""}): ${out.name}`);
+      return c.json({ ok: true, message: to ? `Scanned and emailed ${out.name} to ${to}.` : `Scanned. ${out.name} is on its way to your Telegram.` });
+    } catch (err) {
+      console.error("[home] scan failed:", (err as Error).message);
+      return c.json({ error: problemText(err) }, 502);
+    }
+  });
+
   // Camera pictures, proxied so the Home Assistant token never reaches the screen.
   const pictures = new Map<string, { at: number; type: string; body: ArrayBuffer }>();
   app.get("/api/camera/:id", async (c) => {
@@ -229,6 +295,13 @@ export function createHomeApp(deps: HomeDeps): Hono {
 const WEEK_CACHE_MS = 5 * 60_000;
 let weekCache: { at: number; days: DayBusy[] } | null = null;
 
+// Scans go to the owner on Telegram, so printing and scanning from the page need the bot and the printer both.
+const scanTarget = ((): { service: NonNullable<typeof printService>; send: (pdf: Buffer, name: string, caption: string) => Promise<void> } | null => {
+  const api = telegramApi, owner = config.TELEGRAM_OWNER_ID, service = printService;
+  if (!api || owner === undefined || !service) return null;
+  return { service, send: async (pdf, name, caption) => void (await api.sendDocument(owner, pdf, name, caption)) };
+})();
+
 export const homeRoutes = createHomeApp({
   access: {
     localHosts: [`127.0.0.1:${config.PORT}`, `localhost:${config.PORT}`],
@@ -237,6 +310,16 @@ export const homeRoutes = createHomeApp({
     log: (m) => console.log(`[home] ${m}`),
   },
   ha: config.HA_TOKEN ? haClient(config.HA_URL, config.HA_TOKEN) : null,
+  print: scanTarget
+    ? {
+        service: scanTarget.service,
+        sendScan: scanTarget.send,
+        sendEmail: mailer
+          ? async (to, pdf, name, how) =>
+              mailer!({ to, subject: `Scan ${name.replace(/^scan-|\.pdf$/g, "")}`, text: `Scanned ${how} on the Brother printer. The PDF is attached.`, attachment: { filename: name, data: pdf, contentType: "application/pdf" } })
+          : undefined,
+      }
+    : null,
   people: () =>
     PEOPLE.map(({ key, name }) => {
       const now = currentLocation(db, key);

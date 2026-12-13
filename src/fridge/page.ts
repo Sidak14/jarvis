@@ -4,14 +4,15 @@ import { AC_FANS, AC_MODES } from "./ac";
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "10";
+export const HOME_ASSET_VERSION = "12";
 
-type Tab = "home" | "lights" | "tv" | "ac" | "cameras";
+type Tab = "home" | "lights" | "tv" | "ac" | "print" | "cameras";
 const TABS: { key: Tab; label: string; href: string }[] = [
   { key: "home", label: "Home", href: "/dashboard" },
   { key: "lights", label: "Lights", href: "/dashboard/lights" },
   { key: "tv", label: "TV", href: "/dashboard/tv" },
   { key: "ac", label: "AC", href: "/dashboard/ac" },
+  { key: "print", label: "Print", href: "/dashboard/print" },
   { key: "cameras", label: "Cameras", href: "/dashboard/cameras" },
 ];
 
@@ -159,6 +160,41 @@ export function acPage(): string {
     </div>
     <h3 class="ac-label">Zones</h3>
     <div class="ac-zones" id="ac-zones"></div>
+  </section>`,
+  });
+}
+
+export function printPage(): string {
+  const opt = (id: string, value: string, label: string, on = false) => h`<button type="button" class="rk ac-opt${raw(on ? " current" : "")}" data-group="${id}" data-value="${value}">${label}</button>`;
+  return frame({
+    tab: "print",
+    title: "Print & scan",
+    script: "print.js",
+    body: h`
+  <section class="card page-card" aria-label="Print and scan">
+    <h2 class="page-title">Print</h2>
+    <input type="file" id="pr-file" accept=".pdf,application/pdf,image/*" hidden>
+    <button type="button" class="rk pr-choose" id="pr-choose">Choose a PDF or picture</button>
+    <p class="pr-name" id="pr-name">No file chosen</p>
+    <h3 class="ac-label">Copies</h3>
+    <div class="ac-temp pr-copies">
+      <button type="button" class="rk ac-step ac-small" id="pr-less" aria-label="Fewer copies">−</button>
+      <div class="ac-big"><div class="pr-count" id="pr-count">1</div></div>
+      <button type="button" class="rk ac-step ac-small" id="pr-more" aria-label="More copies">+</button>
+    </div>
+    <h3 class="ac-label">Colour</h3>
+    <div class="ac-row">${opt("color", "auto", "Auto", true)}${opt("color", "color", "Colour")}${opt("color", "mono", "Black & white")}</div>
+    <h3 class="ac-label">Sides</h3>
+    <div class="ac-row">${opt("sides", "double", "Double-sided", true)}${opt("sides", "single", "Single-sided")}</div>
+    <button type="button" class="rk rk-go pr-go" id="pr-print" disabled>Print</button>
+    <p class="pr-note">Auto picks black and white for a text document and colour when it has pictures or colour.</p>
+
+    <h2 class="page-title pr-scan-title">Scan</h2>
+    <div class="ac-row">${opt("scancolor", "color", "Colour", true)}${opt("scancolor", "mono", "Black & white")}${opt("scanduplex", "single", "One side", true)}${opt("scanduplex", "double", "Both sides")}</div>
+    <h3 class="ac-label">Email it to</h3>
+    <input type="email" id="pr-email" class="pr-email" placeholder="name@example.com (blank: send to Telegram)" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="button" class="rk rk-go pr-go" id="pr-scan">Scan</button>
+    <p class="pr-note">Uses the document feeder if there is paper in it, otherwise the glass. "Both sides" only works from the feeder. With an address it is emailed from your Gmail; without one it goes to your Telegram.</p>
   </section>`,
   });
 }

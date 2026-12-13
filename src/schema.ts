@@ -10,6 +10,7 @@ import { createVoiceTables } from "./voice/schema";
 import { createSpotifyTables } from "./spotify/schema";
 import { addColumnIfMissing } from "./sqlite";
 import { createTelegramTables } from "./telegram/schema";
+import { createPrintTables } from "./print/schema";
 
 /** Every table in the database. db.ts runs this on startup; the tests run it on an in-memory database. */
 export function createAllTables(db: Database.Database): void {
@@ -70,6 +71,7 @@ export function createAllTables(db: Database.Database): void {
   createGmailTables(db);
   createTelegramTables(db);
   createPlansTables(db);
+  createPrintTables(db);
   createLocationTables(db);
   createVoiceTables(db);
   createSettingsTables(db);

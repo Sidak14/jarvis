@@ -1,5 +1,6 @@
+import path from "node:path";
 import { createGatewayLlm } from "../ai/llm";
-import { config } from "../config";
+import { config, ROOT } from "../config";
 import { db } from "../db";
 import { registerJob, triggerJob } from "../runner";
 import { checkAlerts } from "../telegram/alerts";
@@ -22,6 +23,9 @@ import {
 import { getState, setState } from "../telegram/state";
 import { SYNC_JOB } from "./expenses";
 import { planCommand } from "./plans";
+import { createPrintHooks } from "../print/telegram";
+import { printService } from "../print";
+import { mailer } from "../mail";
 
 /**
  * The Telegram jobs. These run often, so they are "quiet": a run that did nothing is not
@@ -109,6 +113,20 @@ export function startTelegramBot(): () => void {
           onLabelled: () => triggerJob(SYNC_JOB), // push the new Category/Purpose to the Sheet soon
           llm: config.AI_GATEWAY_API_KEY ? createGatewayLlm({ apiKey: config.AI_GATEWAY_API_KEY, db, feature: "log" }) : null,
           planCommand,
+          print:
+            printService && config.TELEGRAM_OWNER_ID !== undefined
+              ? createPrintHooks({
+                  db,
+                  service: printService,
+                  llm: config.AI_GATEWAY_API_KEY ? createGatewayLlm({ apiKey: config.AI_GATEWAY_API_KEY, db, feature: "print" }) : null,
+                  api,
+                  notify,
+                  ownerId: config.TELEGRAM_OWNER_ID,
+                  mail: mailer,
+                  dir: path.join(ROOT, "data", "print"),
+                  log,
+                })
+              : undefined,
           onLogged: () => {
             triggerJob(SYNC_JOB);
             triggerJob(CATEGORISE_JOB);

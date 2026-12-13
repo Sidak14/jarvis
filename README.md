@@ -374,6 +374,13 @@ It is linked from the main page's nav ("Dashboard"). `/fridge` redirects to it.
   this Mac (`HOST` in `config.ts`).
 - **Changing the css or js in `public/`:** bump `HOME_ASSET_VERSION` in `src/fridge/page.ts`.
 
+## Print and scan (Brother MFC-L8690CDW)
+`PRINTER_HOST=192.168.4.24` in `.env` turns it on (`src/print/`). Two ways in:
+- **Telegram:** send the bot a PDF or picture, then reply to it with "print it". Choices are read from your words (the AI model reads them as data and can only answer with copies, colour and sides; plain rules take over if it fails): default 1 copy, double-sided, and colour only when the file has pictures or colour (measured, not guessed: `tools/pdf2pwg.swift` counts the coloured pixels), otherwise black and white. A caption that says "print" prints straight away. "scan" (or `/scan`, add "black and white" / "both sides") scans and sends the PDF back on Telegram.
+- **Dashboard:** the Print tab at `/dashboard/print` uploads a file with the same choices, and has a Scan button that sends the result to Telegram.
+How it talks to the printer: printing is an IPP `Print-Job` (port 631) of PWG raster (the Brother does not take PDF, so `tools/pdf2pwg.swift` renders PDF/pictures to A4 raster; it is compiled to `data/bin/pdf2pwg` the first time, a few seconds). Scanning is eSCL over HTTP (port 80): the document feeder if it has paper, otherwise the glass. Limits: PDFs and pictures only (JPEG, PNG, HEIC, GIF, TIFF), 20 copies, 100 sheets and 25 MB per request; received files are kept two weeks in `data/print/`. Anyone who can open `/dashboard` (home network or an allowed login) can print and scan from that page.
+Not done: Word/Excel files (save them as PDF first).
+
 ## Voice (phone calls with Jarvis: Vapi + Twilio)
 
 I can phone Jarvis and talk to it, and Jarvis phones me about important things (first one: the garage left open 10+ minutes).

@@ -94,6 +94,14 @@ const schema = z.object({
     .refine((u) => new URL(u).pathname === "/calendar/callback", "must end with /calendar/callback")
     .optional(),
 
+  // Email sent as you (scans from the printer). A Google "app password" (Google Account > Security > 2-Step Verification > App passwords),
+  // not your normal password. Without both, "email this scan" says it isn't set up.
+  MAIL_USER: z.string().min(3).optional(),
+  MAIL_APP_PASSWORD: z.string().min(8).optional(),
+  MAIL_HOST: z.string().min(1).default("smtp.gmail.com"),
+  MAIL_PORT: z.coerce.number().int().positive().default(465),
+  // The Brother printer/scanner on the home network (192.168.4.24). Without it, print and scan are off (Telegram and /dashboard/print).
+  PRINTER_HOST: z.string().min(1).optional(),
   // Home Assistant (local, on this Mac). Optional: without a token the fridge page cannot show or switch lights.
   HA_URL: z.url().default("http://127.0.0.1:8123"),
   HA_TOKEN: z.string().min(1).optional(),
@@ -172,6 +180,7 @@ export function redactedConfig(): Record<string, string | number | boolean | und
     TELEGRAM_BOT_TOKEN: config.TELEGRAM_BOT_TOKEN ? "***" : undefined,
     TELEGRAM_OWNER_ID: config.TELEGRAM_OWNER_ID ? "***" : undefined,
     HA_TOKEN: config.HA_TOKEN ? "***" : undefined,
+    MAIL_APP_PASSWORD: config.MAIL_APP_PASSWORD ? "***" : undefined,
     VAPI_API_KEY: config.VAPI_API_KEY ? "***" : undefined,
     VAPI_WEBHOOK_SECRET: config.VAPI_WEBHOOK_SECRET ? "***" : undefined,
     VAPI_CREDENTIAL_ID: config.VAPI_CREDENTIAL_ID ? "***" : undefined,
