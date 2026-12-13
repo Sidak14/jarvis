@@ -192,7 +192,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     target_temperature: z.number().min(16).max(30).optional(),
     zone: z.enum(AC_ZONES.map((z) => z.id) as [string, ...string[]]).optional().describe("a zone to switch; use with zone_on"),
     zone_on: z.boolean().optional(),
-    off_after_minutes: z.number().int().min(0).max(1440).optional().describe("turn the AC off after this many minutes; 0 cancels the timer"),
+    off_after_minutes: z.number().int().min(0).max(1440).optional().describe("'turn it off in an hour' = off_after_minutes 60 ON ITS OWN: do NOT also set power false (that switches it off right now and cancels the timer). 0 cancels the timer"),
   });
   tools.push({
     name: "ac_set",
@@ -203,7 +203,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     describe: ((a: z.infer<typeof acSchema>) => {
       const bits: string[] = [];
       if (a.only_zone) bits.push(`only the ${a.only_zone.replace(/_/g, " ")} zone open, the others closed`);
-      if (a.power !== undefined || a.only_zone) bits.push(a.power === false ? "switch the AC off" : "switch the AC on");
+      if ((a.power !== undefined && !(a.off_after_minutes && a.power === false)) || a.only_zone) bits.push(a.power === false ? "switch the AC off" : "switch the AC on");
       if (a.mode) bits.push(`set it to ${a.mode.replace("_", " ")}`);
       if (a.fan) bits.push(`fan ${a.fan}`);
       if (a.target_temperature !== undefined) bits.push(`${a.target_temperature} degrees`);
@@ -214,6 +214,8 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     run: async (a) => {
       const args = a as z.infer<typeof acSchema>;
       if (!deps.ha) return "Home Assistant isn't set up.";
+      // A timer means "stay on, then switch off later". Switching off now would also cancel the timer, so never do both.
+      if (args.off_after_minutes && args.power === false) args.power = undefined;
       const cmds: (AcCommand | null)[] = [];
       // One zone only: open it first (the unit needs one zone open at all times), then close the others.
       if (args.only_zone) {
@@ -236,7 +238,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
       const open = after.zones.filter((z) => z.on).map((z) => z.name).join(", ") || "none";
       const wantedOn = args.power === true || Boolean(args.only_zone);
       const mismatch = wantedOn && after.power !== "on" ? " It has NOT switched on: tell him that plainly." : "";
-      return `Sent. The AC now shows: power ${after.power}, mode ${after.mode ?? "unknown"}, target ${after.target ?? "unknown"}, zones open: ${open}.${mismatch}`;
+      return `Sent. The AC now shows: power ${after.power}, mode ${after.mode ?? "unknown"}, target ${after.target ?? "unknown"}, zones open: ${open}${after.timerEndsAt ? `, off timer ends at ${new Date(after.timerEndsAt).toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit", hour12: true })}` : ""}.${mismatch} The AC reports changes slowly (up to 30 seconds), so if this does not match yet, say it may still be catching up rather than that it failed.`;
     },
   });
 
