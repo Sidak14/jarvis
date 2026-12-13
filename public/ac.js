@@ -83,7 +83,7 @@
     Home.api("GET", "/api/ac").then(function (r) {
       if (r.status === 403) { Home.setMsg("This screen isn't allowed in. Log in with an allowed email.", true); return; }
       if (!r.json.ac) { Home.setMsg(r.json.error || "Can't read the air conditioner.", true); return; }
-      Home.setMsg("");
+      Home.setMsg(r.json.applying ? "Applying " + r.json.applying.count + " change" + (r.json.applying.count === 1 ? "" : "s") + ", about " + r.json.applying.seconds + " s. The AC is slow, one at a time." : "");
       ac = r.json.ac;
       paint();
     }).catch(function () { Home.setMsg("Can't reach Jarvis.", true); });
@@ -91,7 +91,7 @@
 
   function send(body) {
     busy = Date.now() + 6000; // the unit takes a few seconds to report back; don't flash the old value meanwhile
-    Home.setMsg("Sending…");
+    Home.setMsg("Queued…");
     // show the change right away
     if (ac) {
       if (body.zone) ac.zones.forEach(function (z) { if (z.id === body.zone) z.on = body.on; });
@@ -102,7 +102,7 @@
       paint();
     }
     Home.api("POST", "/api/ac", body).then(function (r) {
-      Home.setMsg(r.json.ok ? "" : (r.json.error || "That didn't work."), !r.json.ok);
+      Home.setMsg(r.json.ok ? (r.json.queued ? "Queued: about " + r.json.seconds + " s. The AC takes one change at a time." : "") : (r.json.error || "That didn't work."), !r.json.ok);
       if (!r.json.ok) busy = 0;
     }).catch(function () { Home.setMsg("Can't reach Jarvis.", true); busy = 0; })
       .then(function () { setTimeout(function () { busy = 0; load(); }, 2500); });

@@ -4,7 +4,7 @@ import { AC_FANS, AC_MODES } from "./ac";
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "13";
+export const HOME_ASSET_VERSION = "14";
 
 type Tab = "home" | "lights" | "tv" | "ac" | "print" | "cameras";
 // Each tab's icon is a path in a 24x24 box, drawn as a line.

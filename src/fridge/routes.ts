@@ -5,6 +5,8 @@ import { Hono, type Context } from "hono";
 import { config, ROOT } from "../config";
 import { db } from "../db";
 import { currentLocation, PEOPLE } from "../location/store";
+import { sharedAcQueue } from "./ac-shared";
+import type { AcQueue } from "./ac-queue";
 import { calendarAuth } from "../plans/index";
 import { createCalendarClient } from "../plans/calendar";
 import { checkAccess, dashboardLogin, type AccessDeps } from "./access";
@@ -38,6 +40,8 @@ export interface HomeDeps {
   access: AccessDeps;
   /** Without one the lights and the garage can't be read or switched (the page says so). */
   ha: HaClient | null;
+  /** Air conditioner changes are queued (merged, and sent one at a time with a gap). Without one they are sent at once. */
+  acQueue?: AcQueue | null;
   people: () => Person[];
   /** The next 7 days of busy times, or an error message for the page. */
   week: () => Promise<DayBusy[]>;
@@ -194,7 +198,10 @@ export function createHomeApp(deps: HomeDeps): Hono {
   app.get("/api/ac", async (c) => {
     if (!deps.ha) return c.json({ error: "Home Assistant isn't set up" });
     try {
-      return c.json({ ac: await deps.ha.ac() });
+      const ac = await deps.ha.ac();
+      const q = deps.acQueue;
+      const s = q?.status();
+      return c.json({ ac: q ? q.overlay(ac) : ac, ...(s && s.pending.length ? { applying: { count: s.pending.length, seconds: s.etaSeconds } } : {}) });
     } catch {
       return c.json({ error: "Home Assistant isn't answering" });
     }
@@ -204,13 +211,18 @@ export function createHomeApp(deps: HomeDeps): Hono {
     const cmd = parseAcCommand(await c.req.json().catch(() => null));
     if (!cmd) return c.json({ error: "bad request" }, 400);
     if (!deps.ha) return c.json({ error: "Home Assistant isn't set up" }, 503);
+    const who = checkAccess(c, deps.access);
+    if (deps.acQueue) {
+      const s = deps.acQueue.enqueue(cmd);
+      console.log(`[home] AC ${JSON.stringify(cmd)} queued, ${s.pending.length} waiting (${who.verdict}${who.email ? ` ${who.email}` : ""})`);
+      return c.json({ ok: true, queued: s.pending.length, seconds: s.etaSeconds });
+    }
     try {
       await deps.ha.acSet(cmd);
     } catch (err) {
       console.error("[home] AC command failed:", (err as Error).message);
       return c.json({ error: "The air conditioner didn't answer" }, 502);
     }
-    const who = checkAccess(c, deps.access);
     console.log(`[home] AC ${JSON.stringify(cmd)} (${who.verdict}${who.email ? ` ${who.email}` : ""})`);
     return c.json({ ok: true });
   });
@@ -310,6 +322,7 @@ export const homeRoutes = createHomeApp({
     log: (m) => console.log(`[home] ${m}`),
   },
   ha: config.HA_TOKEN ? haClient(config.HA_URL, config.HA_TOKEN) : null,
+  acQueue: sharedAcQueue,
   print: scanTarget
     ? {
         service: scanTarget.service,

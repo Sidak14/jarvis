@@ -18,6 +18,7 @@ import { listPlaces, withRegion } from "../plans/places";
 import { zonedTime } from "../telegram/time";
 import { currentPosition } from "../location/store";
 import type { WebSearch } from "./web";
+import type { AcQueue } from "../fridge/ac-queue";
 import { AiCapError } from "../ai/llm";
 import { ToolNote, type AgentTool, type ToolContext } from "./types";
 
@@ -37,6 +38,8 @@ export interface AgentDeps {
   maps: Maps | null;
   /** Looks a question up on the internet. null when there is no AI Gateway key. */
   webSearch?: WebSearch | null;
+  /** Air conditioner changes are queued, merged and sent one at a time (see fridge/ac-queue.ts). Without it they are sent at once. */
+  acQueue?: AcQueue | null;
   /** The owner's own email address, from data/profile.md. */
   ownEmail: () => string | undefined;
   /** A line of data/profile.md ("home", "work"), or undefined. */
@@ -180,8 +183,11 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     gate: "free",
     run: async () => {
       if (!deps.ha) return "Home Assistant isn't set up.";
-      const ac = await deps.ha.ac();
-      return JSON.stringify({ power: ac.power, mode: ac.mode, action: ac.action, fan: ac.fan, target: ac.target, room_temperature: ac.current, off_timer_ends_at: ac.timerEndsAt, zones: ac.zones.map((z) => ({ name: z.name, on: z.on, temperature: z.temp })) });
+      const raw = await deps.ha.ac();
+      const waiting = deps.acQueue?.status();
+      const ac = deps.acQueue ? deps.acQueue.overlay(raw) : raw;
+      const note = waiting && waiting.pending.length ? { note: `${waiting.pending.length} change(s) are still being sent to the AC (about ${waiting.etaSeconds} seconds); the values below are what it will be once they are done` } : {};
+      return JSON.stringify({ ...note, power: ac.power, mode: ac.mode, action: ac.action, fan: ac.fan, target: ac.target, room_temperature: ac.current, off_timer_ends_at: ac.timerEndsAt, zones: ac.zones.map((z) => ({ name: z.name, on: z.on, temperature: z.temp })) });
     },
   });
   const acSchema = z.object({
@@ -230,6 +236,11 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
       if (args.off_after_minutes !== undefined) cmds.push(parseAcCommand({ timer: args.off_after_minutes }));
       if (cmds.length === 0 || cmds.some((c) => c === null)) return "I couldn't make sense of that AC change. Nothing was sent.";
       if (deps.voice.writes() === "dry") return "Test mode: nothing was sent to the AC.";
+      if (deps.acQueue) {
+        let s = deps.acQueue.status();
+        for (const c of cmds) s = deps.acQueue.enqueue(c!);
+        return `Queued ${cmds.length} change(s). The AC is slow and takes one change at a time, about every 30 seconds, so it will take about ${s.etaSeconds} seconds to finish. Tell him it is on its way and roughly how long; do not say it is already done. (ac_status shows how it is going.)`;
+      }
       for (const c of cmds) await deps.ha.acSet(c!);
       // Say what the AC is really doing afterwards (it takes a moment to report), not just that a command was sent.
       await new Promise((r) => setTimeout(r, 3000));
