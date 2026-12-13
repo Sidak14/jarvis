@@ -4,6 +4,9 @@
 const ID = "aconnect001ec04a75db"; // the unit's block id, part of every entity id
 export const AC_CLIMATE = `climate.${ID}_climate`;
 export const AC_POWER = `switch.${ID}_power`;
+/** A Home Assistant timer (homeassistant/config/packages/ac_timer.yaml): when it ends the AC is switched off. */
+export const AC_TIMER = "timer.ac_off";
+export const AC_TIMER_MAX_MIN = 24 * 60;
 
 export const AC_ZONES = [
   { id: "family", name: "Family" },
@@ -39,6 +42,8 @@ export interface Ac {
   current: number | null;
   min: number;
   max: number;
+  /** The "turn off after" timer: when it ends (ISO time), or null when none is running. */
+  timerEndsAt: string | null;
   /** A zone's temperature is null while its sensor has no reading (the page hides it). */
   zones: { id: string; name: string; on: boolean | null; temp: number | null }[];
 }
@@ -48,7 +53,9 @@ export type AcCommand =
   | { mode: AcMode }
   | { fan: AcFan }
   | { target: number }
-  | { zone: AcZoneId; on: boolean };
+  | { zone: AcZoneId; on: boolean }
+  /** Turn the AC off after this many minutes (any whole number up to a day); 0 cancels the timer. */
+  | { timer: number };
 
 const has = (o: object, k: unknown): boolean => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
 
@@ -61,6 +68,7 @@ export function parseAcCommand(body: unknown): AcCommand | null {
     return zone && typeof b.on === "boolean" ? { zone: zone.id, on: b.on } : null;
   }
   if (typeof b.power === "boolean") return { power: b.power };
+  if (typeof b.timer === "number") return Number.isInteger(b.timer) && b.timer >= 0 && b.timer <= AC_TIMER_MAX_MIN ? { timer: b.timer } : null;
   if (has(AC_MODES, b.mode)) return { mode: b.mode as AcMode };
   if (has(AC_FANS, b.fan)) return { fan: b.fan as AcFan };
   if (typeof b.target === "number" && Number.isFinite(b.target)) {

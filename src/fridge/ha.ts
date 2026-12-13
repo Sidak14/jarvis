@@ -1,4 +1,4 @@
-import { AC_CLIMATE, AC_MAX, AC_MIN, AC_POWER, AC_ZONES, acZoneSensor, acZoneSwitch, type Ac, type AcCommand } from "./ac";
+import { AC_CLIMATE, AC_TIMER, AC_MAX, AC_MIN, AC_POWER, AC_ZONES, acZoneSensor, acZoneSwitch, type Ac, type AcCommand } from "./ac";
 import { GARAGE_COVER, GARAGE_OPENER, GARAGE_SENSOR, GARAGE_STATUS, garageState, type Garage, type GarageAction } from "./garage";
 import { NEVER_SWITCH } from "./lights";
 import { TV_KEYS, TV_PLAYER, TV_REMOTE, type Tv, type TvKey } from "./tv";
@@ -149,6 +149,7 @@ export function haClient(baseUrl: string, token: string, fetchFn: FetchFn = fetc
         fan: text(a.fan_mode),
         target: num(a.temperature),
         current: num(a.current_temperature),
+        timerEndsAt: ((t) => (t?.state === "active" && typeof t.attributes?.finishes_at === "string" ? t.attributes.finishes_at : null))(by.get(AC_TIMER)),
         min: num(a.min_temp) ?? AC_MIN,
         max: num(a.max_temp) ?? AC_MAX,
         zones: AC_ZONES.map((z) => {
@@ -163,7 +164,9 @@ export function haClient(baseUrl: string, token: string, fetchFn: FetchFn = fetc
     async acSet(cmd) {
       let path: string;
       let body: Record<string, unknown>;
-      if ("zone" in cmd) [path, body] = [`switch/${cmd.on ? "turn_on" : "turn_off"}`, { entity_id: acZoneSwitch(cmd.zone) }];
+      if ("timer" in cmd) {
+        [path, body] = cmd.timer === 0 ? ["timer/cancel", { entity_id: AC_TIMER }] : ["timer/start", { entity_id: AC_TIMER, duration: `${Math.floor(cmd.timer / 60)}:${String(cmd.timer % 60).padStart(2, "0")}:00` }];
+      } else if ("zone" in cmd) [path, body] = [`switch/${cmd.on ? "turn_on" : "turn_off"}`, { entity_id: acZoneSwitch(cmd.zone) }];
       else if ("power" in cmd) [path, body] = [`switch/${cmd.power ? "turn_on" : "turn_off"}`, { entity_id: AC_POWER }];
       else if ("mode" in cmd) [path, body] = ["climate/set_hvac_mode", { entity_id: AC_CLIMATE, hvac_mode: cmd.mode }];
       else if ("fan" in cmd) [path, body] = ["climate/set_fan_mode", { entity_id: AC_CLIMATE, fan_mode: cmd.fan }];

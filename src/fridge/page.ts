@@ -144,6 +144,19 @@ export function acPage(): string {
     <div class="ac-row">${modes}</div>
     <h3 class="ac-label">Fan speed</h3>
     <div class="ac-row">${fans}</div>
+    <h3 class="ac-label">Turn off after <span class="ac-timer-left" id="ac-timer-left"></span></h3>
+    <div class="ac-row" id="ac-timer-presets">
+      <button type="button" class="rk ac-opt" data-timer="30">30 min</button>
+      <button type="button" class="rk ac-opt" data-timer="60">1 hr</button>
+      <button type="button" class="rk ac-opt" data-timer="120">2 hr</button>
+      <button type="button" class="rk ac-opt" data-timer="240">4 hr</button>
+    </div>
+    <div class="ac-row ac-custom">
+      <button type="button" class="rk ac-step ac-small" id="ac-t-down" aria-label="Shorter">−</button>
+      <button type="button" class="rk ac-set" id="ac-t-set">Set 45 min</button>
+      <button type="button" class="rk ac-step ac-small" id="ac-t-up" aria-label="Longer">+</button>
+      <button type="button" class="rk ac-cancel" id="ac-t-cancel">Cancel timer</button>
+    </div>
     <h3 class="ac-label">Zones</h3>
     <div class="ac-zones" id="ac-zones"></div>
   </section>`,

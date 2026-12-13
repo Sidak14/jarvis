@@ -1,0 +1,45 @@
+# Air conditioner "turn off after" timer, any length (the AC's own timer only does 30-minute steps).
+# The Jarvis dashboard's AC page starts and cancels timer.ac_off. Home Assistant owns the countdown, so it keeps running if
+# Jarvis restarts, and restore: true means a restart of Home Assistant keeps it too (a timer that ran out meanwhile fires on startup).
+# When it finishes the AC is switched off; if the AC does not answer (Actron's cloud is needed to switch it), it tries again twice.
+
+timer:
+  ac_off:
+    name: AC off timer
+    restore: true
+
+automation:
+  - id: ac_off_cancels_timer
+    alias: AC switched off, cancel its off timer
+    triggers:
+      - trigger: state
+        entity_id: switch.aconnect001ec04a75db_power
+        to: "off"
+    actions:
+      - action: timer.cancel
+        target:
+          entity_id: timer.ac_off
+
+  - id: ac_off_timer_finished
+    alias: AC off timer finished, turn the AC off
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.ac_off
+    actions:
+      - repeat:
+          count: 3
+          sequence:
+            - action: switch.turn_off
+              continue_on_error: true
+              target:
+                entity_id: switch.aconnect001ec04a75db_power
+            - delay: "00:00:40"
+            - if:
+                - condition: state
+                  entity_id: switch.aconnect001ec04a75db_power
+                  state: "off"
+              then:
+                - stop: AC is off

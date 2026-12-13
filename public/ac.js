@@ -13,6 +13,14 @@
   var targetTimer = null;
   var busy = 0;           // until this time, don't repaint from a poll (a command is still settling)
 
+  var custom = 45;        // minutes shown on the "Set" button; the − and + buttons change it (5 min steps)
+
+  function left(ms) {
+    var m = Math.max(0, Math.ceil(ms / 60000));
+    var h = Math.floor(m / 60);
+    return (h ? h + " hr " : "") + (m % 60) + " min";
+  }
+  function dur(m) { return m >= 60 && m % 60 === 0 ? m / 60 + " hr" : m > 60 ? Math.floor(m / 60) + " hr " + (m % 60) + " min" : m + " min"; }
   function fmt(n) { return (Math.round(n * 2) / 2).toFixed(1); }
 
   function paint() {
@@ -27,6 +35,15 @@
     nowEl.textContent = ac.current === null ? " " : "Room " + fmt(ac.current) + "°";
     powerEl.textContent = on ? "Turn off" : "Turn on";
     powerEl.className = "rk rk-power ac-power" + (on ? "" : " off");
+
+    // Turn-off timer. Home Assistant runs it (any length); the page only starts, shows and cancels it.
+    var ends = ac.timerEndsAt ? Date.parse(ac.timerEndsAt) : NaN;
+    var running = !isNaN(ends) && ends > Date.now();
+    document.getElementById("ac-timer-left").textContent = running ? "· off in " + left(ends - Date.now()) : "";
+    document.getElementById("ac-t-cancel").disabled = !running;
+    document.getElementById("ac-t-set").textContent = "Set " + dur(custom);
+    each("[data-timer]", function (b) { b.disabled = !on; });
+    document.getElementById("ac-t-set").disabled = !on;
 
     each("[data-mode]", function (b) { mark(b, b.getAttribute("data-mode") === ac.mode); });
     each("[data-fan]", function (b) { mark(b, b.getAttribute("data-fan") === ac.fan); });
@@ -80,6 +97,7 @@
       if (body.power !== undefined) ac.power = body.power ? "on" : "off";
       if (body.mode) ac.mode = body.mode;
       if (body.fan) ac.fan = body.fan;
+      if (body.timer === 0) ac.timerEndsAt = null;
       paint();
     }
     Home.api("POST", "/api/ac", body).then(function (r) {
@@ -105,6 +123,15 @@
   }
   document.getElementById("ac-down").addEventListener("click", function () { step(-0.5); });
   document.getElementById("ac-up").addEventListener("click", function () { step(0.5); });
+  each("[data-timer]", function (b) { b.addEventListener("click", function () { startTimer(parseInt(b.getAttribute("data-timer"), 10)); }); });
+  document.getElementById("ac-t-down").addEventListener("click", function () { custom = Math.max(5, custom - 5); paint(); });
+  document.getElementById("ac-t-up").addEventListener("click", function () { custom = Math.min(1440, custom + 5); paint(); });
+  document.getElementById("ac-t-set").addEventListener("click", function () { startTimer(custom); });
+  document.getElementById("ac-t-cancel").addEventListener("click", function () { send({ timer: 0 }); });
+  function startTimer(min) {
+    if (ac) ac.timerEndsAt = new Date(Date.now() + min * 60000).toISOString(); // shown at once; the poll confirms it
+    send({ timer: min });
+  }
   powerEl.addEventListener("click", function () { if (ac) send({ power: ac.power !== "on" }); });
   each("[data-mode]", function (b) { b.addEventListener("click", function () { send({ mode: b.getAttribute("data-mode") }); }); });
   each("[data-fan]", function (b) { b.addEventListener("click", function () { send({ fan: b.getAttribute("data-fan") }); }); });

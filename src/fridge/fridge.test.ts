@@ -204,6 +204,7 @@ describe("haClient", () => {
     const states = [
       { entity_id: `climate.${P}_climate`, state: "cool", attributes: { temperature: 22, current_temperature: 26.5, fan_mode: "high", hvac_action: "cooling", min_temp: 16, max_temp: 30 } },
       { entity_id: `switch.${P}_power`, state: "on" },
+      { entity_id: "timer.ac_off", state: "active", attributes: { finishes_at: "2026-12-14T20:30:00+11:00" } },
       { entity_id: `switch.${P}_zone_family`, state: "on" },
       { entity_id: `switch.${P}_zone_lounge`, state: "off" },
       { entity_id: `sensor.${P}_zone_temperature_family`, state: "24.5" },
@@ -219,6 +220,9 @@ describe("haClient", () => {
     assert.equal(z("rumpus").temp, null);
     assert.equal(z("rumpus").on, null, "no switch state at all is unknown, not off");
     assert.equal(ac.zones.length, AC_ZONES.length);
+    assert.equal(ac.timerEndsAt, "2026-12-14T20:30:00+11:00");
+    const idle = await haClient("http://ha.test", "T", async () => json(states.map((s) => (s.entity_id === "timer.ac_off" ? { ...s, state: "idle" } : s)))).ac();
+    assert.equal(idle.timerEndsAt, null, "an idle timer is no timer");
   });
 
   it("sends each air conditioner command to the one right Home Assistant service", async () => {
@@ -233,12 +237,16 @@ describe("haClient", () => {
     await ha.acSet({ fan: "low" });
     await ha.acSet({ target: 21.5 });
     await ha.acSet({ zone: "lounge", on: true });
+    await ha.acSet({ timer: 135 });
+    await ha.acSet({ timer: 0 });
     assert.deepEqual(calls, [
       { url: "http://ha.test/api/services/switch/turn_off", body: `{"entity_id":"switch.${P}_power"}` },
       { url: "http://ha.test/api/services/climate/set_hvac_mode", body: `{"entity_id":"climate.${P}_climate","hvac_mode":"heat"}` },
       { url: "http://ha.test/api/services/climate/set_fan_mode", body: `{"entity_id":"climate.${P}_climate","fan_mode":"low"}` },
       { url: "http://ha.test/api/services/climate/set_temperature", body: `{"entity_id":"climate.${P}_climate","temperature":21.5}` },
       { url: "http://ha.test/api/services/switch/turn_on", body: `{"entity_id":"switch.${P}_zone_lounge"}` },
+      { url: "http://ha.test/api/services/timer/start", body: '{"entity_id":"timer.ac_off","duration":"2:15:00"}' },
+      { url: "http://ha.test/api/services/timer/cancel", body: '{"entity_id":"timer.ac_off"}' },
     ]);
   });
 
@@ -261,7 +269,9 @@ describe("air conditioner commands", () => {
     assert.deepEqual(parseAcCommand({ power: true }), { power: true });
     assert.deepEqual(parseAcCommand({ zone: "guest_bed", on: false }), { zone: "guest_bed", on: false });
     assert.deepEqual(parseAcCommand({ target: 21.7 }), { target: 21.5 });
-    for (const bad of [null, "cool", {}, { mode: "off" }, { mode: "toString" }, { fan: "turbo" }, { zone: "garage", on: true }, { zone: "lounge" }, { target: 15.5 }, { target: 31 }, { target: NaN }, { target: "22" }, { power: "yes" }])
+    assert.deepEqual(parseAcCommand({ timer: 47 }), { timer: 47 }, "any number of minutes, not just 30-minute steps");
+    assert.deepEqual(parseAcCommand({ timer: 0 }), { timer: 0 });
+    for (const bad of [null, "cool", {}, { mode: "off" }, { mode: "toString" }, { fan: "turbo" }, { zone: "garage", on: true }, { timer: -5 }, { timer: 1441 }, { timer: 2.5 }, { timer: "30" }, { zone: "lounge" }, { target: 15.5 }, { target: 31 }, { target: NaN }, { target: "22" }, { power: "yes" }])
       assert.equal(parseAcCommand(bad), null, JSON.stringify(bad));
   });
 });
@@ -289,7 +299,7 @@ function fakeHa() {
   const sources: string[] = [];
   const snapshots: string[] = [];
   const acCommands: AcCommand[] = [];
-  const acState: Ac = { power: "on", mode: "cool", action: "cooling", fan: "high", target: 22, current: 26.5, min: 16, max: 30, zones: [{ id: "family", name: "Family", on: true, temp: null }] };
+  const acState: Ac = { power: "on", mode: "cool", action: "cooling", fan: "high", target: 22, current: 26.5, min: 16, max: 30, timerEndsAt: null, zones: [{ id: "family", name: "Family", on: true, temp: null }] };
   const tv: Tv = { state: "on", muted: false, volume: 13, sources: ["TV", "HDMI"], source: "TV" };
   let garage: GarageState = "closed";
   const ha: HaClient = {
