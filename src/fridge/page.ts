@@ -4,20 +4,23 @@ import { AC_FANS, AC_MODES } from "./ac";
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "12";
+export const HOME_ASSET_VERSION = "13";
 
 type Tab = "home" | "lights" | "tv" | "ac" | "print" | "cameras";
-const TABS: { key: Tab; label: string; href: string }[] = [
-  { key: "home", label: "Home", href: "/dashboard" },
-  { key: "lights", label: "Lights", href: "/dashboard/lights" },
-  { key: "tv", label: "TV", href: "/dashboard/tv" },
-  { key: "ac", label: "AC", href: "/dashboard/ac" },
-  { key: "print", label: "Print", href: "/dashboard/print" },
-  { key: "cameras", label: "Cameras", href: "/dashboard/cameras" },
+// Each tab's icon is a path in a 24x24 box, drawn as a line.
+const TABS: { key: Tab; label: string; href: string; icon: string }[] = [
+  { key: "home", label: "Home", href: "/dashboard", icon: "M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5" },
+  { key: "lights", label: "Lights", href: "/dashboard/lights", icon: "M9 18h6M10 21.5h4M12 2.5a6.5 6.5 0 0 0-4 11.6c.8.7 1.2 1.5 1.2 2.4h5.6c0-.9.4-1.7 1.2-2.4A6.5 6.5 0 0 0 12 2.5z" },
+  { key: "tv", label: "TV", href: "/dashboard/tv", icon: "M3 5.5h18v11.5H3zM8 21h8M12 17v4" },
+  { key: "ac", label: "AC", href: "/dashboard/ac", icon: "M12 2.5v19M4.2 7l15.6 10M19.8 7L4.2 17M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5" },
+  { key: "print", label: "Print", href: "/dashboard/print", icon: "M7 9V3h10v6M7 17H4v-7.5h16V17h-3M7 14h10v7H7z" },
+  { key: "cameras", label: "Cameras", href: "/dashboard/cameras", icon: "M3 8h4l2-3h6l2 3h4v11H3zM12 10.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z" },
 ];
 
 function frame(opts: { tab: Tab; title: string; script: string; body: Html }): string {
-  const tabs = TABS.map((t) => h`<a class="tab${raw(t.key === opts.tab ? " on" : "")}" href="${t.href}">${t.label}</a>`);
+  const tabs = TABS.map(
+    (t) => h`<a class="tab t-${raw(t.key)}${raw(t.key === opts.tab ? " on" : "")}" href="${t.href}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${t.icon}"/></svg><span>${t.label}</span></a>`,
+  );
   return h`<!doctype html>
 <html lang="en-AU"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -27,7 +30,7 @@ function frame(opts: { tab: Tab; title: string; script: string; body: Html }): s
 <link rel="stylesheet" href="/dashboard/assets/fridge.css?v=${HOME_ASSET_VERSION}">
 <script src="/dashboard/assets/home-common.js?v=${HOME_ASSET_VERSION}" defer></script>
 <script src="/dashboard/assets/${opts.script}?v=${HOME_ASSET_VERSION}" defer></script>
-</head><body class="home">
+</head><body class="home tab-${raw(opts.tab)}">
 <div class="screen">
 ${opts.body}
   <p class="msg" id="msg" role="status" aria-live="polite">&nbsp;</p>
@@ -42,6 +45,14 @@ export function homePage(): string {
     title: "Home",
     script: "home.js",
     body: h`
+  <header class="hero" aria-label="Time and house">
+    <div class="hero-main">
+      <div class="hero-time"><span class="hero-clock" id="clock">&nbsp;</span><span class="hero-ap" id="clock-ap"></span></div>
+      <div class="hero-text"><div class="hero-greet" id="greet">&nbsp;</div><div class="hero-date" id="date">&nbsp;</div></div>
+    </div>
+    <div class="hero-chips" id="chips"></div>
+  </header>
+
   <div class="top">
     <section class="card week" aria-label="Next 7 days">
       <div class="week-head"><h2>Next 7 days</h2><span class="week-today" id="week-today">&nbsp;</span></div>
@@ -171,7 +182,7 @@ export function printPage(): string {
     title: "Print & scan",
     script: "print.js",
     body: h`
-  <section class="card page-card" aria-label="Print and scan">
+  <section class="card page-card pr-card" aria-label="Print">
     <h2 class="page-title">Print</h2>
     <input type="file" id="pr-file" accept=".pdf,application/pdf,image/*" hidden>
     <button type="button" class="rk pr-choose" id="pr-choose">Choose a PDF or picture</button>
@@ -188,8 +199,10 @@ export function printPage(): string {
     <div class="ac-row">${opt("sides", "double", "Double-sided", true)}${opt("sides", "single", "Single-sided")}</div>
     <button type="button" class="rk rk-go pr-go" id="pr-print" disabled>Print</button>
     <p class="pr-note">Auto picks black and white for a text document and colour when it has pictures or colour.</p>
+  </section>
 
-    <h2 class="page-title pr-scan-title">Scan</h2>
+  <section class="card page-card pr-card" aria-label="Scan">
+    <h2 class="page-title">Scan</h2>
     <div class="ac-row">${opt("scancolor", "color", "Colour", true)}${opt("scancolor", "mono", "Black & white")}${opt("scanduplex", "single", "One side", true)}${opt("scanduplex", "double", "Both sides")}</div>
     <h3 class="ac-label">Email it to</h3>
     <input type="email" id="pr-email" class="pr-email" placeholder="name@example.com (blank: send to Telegram)" autocomplete="off" autocapitalize="off" spellcheck="false">

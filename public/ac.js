@@ -30,6 +30,7 @@
     if (on && ac.action && ac.action !== "off") parts.push(ac.action.charAt(0).toUpperCase() + ac.action.slice(1));
     statusEl.textContent = parts.join(" · ");
     statusEl.className = "tv-status" + (on ? " on" : "");
+    document.body.setAttribute("data-ac", on ? ac.mode || "cool" : "off"); // cool = ice blue, heat = orange, fan = green, off = grey
     var shown = wantTarget !== null ? wantTarget : ac.target;
     targetEl.textContent = shown === null ? "--" : fmt(shown) + "°";
     nowEl.textContent = ac.current === null ? " " : "Room " + fmt(ac.current) + "°";
