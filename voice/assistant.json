@@ -27,7 +27,9 @@
       "Norwest",
       "Kellyville",
       "Baskin Robbins",
-      "Jarvis"
+      "Jarvis",
+      "Khushi",
+      "Sidak"
     ]
   },
   "maxDurationSeconds": 300,
@@ -68,5 +70,8 @@
       },
       "messages": []
     }
+  ],
+  "endCallPhrases": [
+    "Talk to you later."
   ]
 }

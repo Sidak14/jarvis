@@ -8,6 +8,7 @@ import { Conversation, createEngine } from "./engine";
 import { createGateway, type ChatMessage, type Gateway, type ModelTurn } from "./gateway";
 import { createMaps } from "./maps";
 import { resolvePlace, tollNote } from "./tools";
+import { createWebSearch } from "./web";
 import { applyPosition, parsePosition } from "../location/store";
 import { lookslikeAttempt, saidPassphrase } from "./passphrase";
 import { chatLines } from "./tools";
@@ -25,9 +26,20 @@ describe("passphrase check", () => {
   });
   it("forgives one letter in a long word (speech-to-text), not in short ones", () => {
     assert.equal(saidPassphrase("open sesamy", PHRASE), true);
-    assert.equal(saidPassphrase("opened sesame", PHRASE), false, "'open' is short: it must match exactly");
+    assert.equal(saidPassphrase("opened sesame", PHRASE), true, "a longer word that starts with a short one counts ('broach' for 'bro')");
     assert.equal(saidPassphrase("open sesame street", PHRASE), true);
     assert.equal(saidPassphrase("open sezami", PHRASE), false);
+  });
+  it("forgives what speech-to-text really did to the phrase, but not a stranger's guess", () => {
+    const real = "blue wombat open sesame please";
+    assert.equal(saidPassphrase("Blue wombats, open sesame, please.", real), true, "one letter off");
+    assert.equal(saidPassphrase("Oh, wombat open sesame please", real), true, "the first word garbled");
+    assert.equal(saidPassphrase("Oh, wombat, open the door", real), false, "two words wrong");
+    assert.equal(saidPassphrase("wombat open sesame, please.", real), true, "the first word lost");
+    assert.equal(saidPassphrase("Blue wombat open sesame.", real), true, "the last word lost");
+    assert.equal(saidPassphrase("open sesame", real), false, "two of five is not enough");
+    assert.equal(saidPassphrase("open the door please", real), false);
+    assert.equal(saidPassphrase("sesame", "open sesame"), false, "a short phrase must match completely");
   });
   it("tells an attempt from a new request", () => {
     assert.equal(lookslikeAttempt("open sesame", PHRASE), true);
@@ -142,6 +154,31 @@ describe("assistant engine", () => {
     await s.engine.respond(s.conv, "open the garage", "telegram");
     assert.equal(await s.engine.respond(s.conv, "open sesame", "telegram"), "The garage is opening.");
     assert.deepEqual(s.ran, ["open_garage"]);
+  });
+
+  it("on a call, the passphrase is asked once; the next action just runs", async () => {
+    const s = setup([call("lights"), say("What's the passphrase?"), call("lights"), say("Done again.")], { confirmWith: "passphrase" });
+    await s.engine.respond(s.conv, "lights on", "voice");
+    assert.equal(await s.engine.respond(s.conv, "Open sesame", "voice"), "The lights are on.");
+    assert.equal(await s.engine.respond(s.conv, "and again", "voice"), "Done again.");
+    assert.deepEqual(s.ran, ["lights", "lights"], "the second one ran without asking");
+    assert.equal(s.conv.pending, null);
+  });
+
+  it("a phrase split across two messages still works", async () => {
+    const s = setup([call("lights"), say("What's the passphrase?")], { confirmWith: "passphrase" });
+    await s.engine.respond(s.conv, "lights on", "voice");
+    assert.match(await s.engine.respond(s.conv, "Open,", "voice"), /not right/);
+    assert.equal(await s.engine.respond(s.conv, "sesame.", "voice"), "The lights are on.");
+    assert.deepEqual(s.ran, ["lights"]);
+  });
+
+  it("on Telegram a yes is still needed each time", async () => {
+    const s = setup([call("lights"), say("OK?"), call("lights"), say("OK again?")]);
+    await s.engine.respond(s.conv, "lights on", "telegram");
+    await s.engine.respond(s.conv, "yes", "telegram");
+    await s.engine.respond(s.conv, "again", "telegram");
+    assert.ok(s.conv.pending, "asked again");
   });
 
   it("an answer that is too old is ignored", async () => {
@@ -394,5 +431,32 @@ describe("tolls", () => {
     const r = await tollMaps().leaveBy("A", "B", new Date(Date.now() + 5 * 3_600_000), new Date());
     assert.equal(r.minutes, 55);
     assert.equal(r.tollAlt?.minutesSaved, 15);
+  });
+});
+
+describe("web search", () => {
+  it("asks the search model, tidies the answer, and counts the call", async () => {
+    const db = new Database(":memory:");
+    createAllTables(db);
+    let sent: { model?: string; messages?: { content: string }[] } = {};
+    const search = createWebSearch({
+      apiKey: "k",
+      db,
+      fetchFn: (async (_u: string, init: RequestInit) => {
+        sent = JSON.parse(String(init.body));
+        return new Response(JSON.stringify({ choices: [{ message: { content: "**Open** until 9 pm.[1][2]\n\nCloses  Sunday." } }], usage: { prompt_tokens: 20, completion_tokens: 10 } }));
+      }) as typeof fetch,
+    });
+    assert.equal(await search("When does Bunnings Castle Hill close?"), "Open until 9 pm. Closes Sunday.");
+    assert.equal(sent.model, "perplexity/sonar");
+    assert.match(sent.messages?.[1].content ?? "", /Bunnings/);
+    const row = db.prepare("SELECT calls FROM ai_usage_by_feature WHERE feature = 'web-search'").get() as { calls: number };
+    assert.equal(row.calls, 1);
+  });
+  it("fails clearly when the service errors", async () => {
+    const db = new Database(":memory:");
+    createAllTables(db);
+    const search = createWebSearch({ apiKey: "k", db, fetchFn: (async () => new Response(JSON.stringify({ error: { message: "nope" } }), { status: 500 })) as typeof fetch });
+    await assert.rejects(search("anything"), /HTTP 500/);
   });
 });

@@ -30,6 +30,10 @@ export class Conversation {
   pending: Pending | null = null;
   failures = 0;
   locked = false;
+  /** The passphrase was given on this phone call: nothing else on this call asks for it again. */
+  verified = false;
+  /** The last wrong-sounding attempt at the passphrase and when (speech-to-text can split the phrase across two messages). */
+  lastAttempt: { text: string; at: number } | null = null;
   touched = 0;
   /** The phone call this conversation is (voice only). */
   callId?: string;
@@ -122,18 +126,26 @@ export function createEngine(deps: EngineDeps) {
       return "I can't do that on this call.";
     }
     if (!lookslikeAttempt(short, deps.phrase())) {
+      log(`pending ${p.tool.name} dropped: the message was too long to be a passphrase attempt`);
       c.pending = null;
       return null;
     }
-    if (saidPassphrase(short, deps.phrase())) {
+    // The recogniser sometimes splits one phrase into two messages ("Bro," then "just do it, please"): try them together too.
+    const joined = c.lastAttempt && now().getTime() - c.lastAttempt.at < 20_000 ? `${c.lastAttempt.text} ${short}` : null;
+    if (saidPassphrase(short, deps.phrase()) || (joined !== null && saidPassphrase(joined, deps.phrase()))) {
+      log(`passphrase accepted${joined !== null && !saidPassphrase(short, deps.phrase()) ? " (from two messages)" : ""}; running ${p.tool.name}`);
+      c.lastAttempt = null;
       c.failures = 0;
       c.pending = null;
+      if (ctx.channel === "voice") c.verified = true; // once per call
       if (p.tool.working) ctx.say?.(p.tool.working);
       const result = await execute(p.tool, p.args, ctx);
       remember(c, "(gave the passphrase)", result);
       return result;
     }
     c.failures++;
+    c.lastAttempt = { text: short, at: now().getTime() };
+    log(`wrong passphrase attempt ${c.failures} of ${PHRASE_TRIES} (${short.split(/\s+/).length} words heard)`);
     if (c.failures >= PHRASE_TRIES) {
       c.locked = true;
       c.pending = null;
@@ -174,7 +186,10 @@ export function createEngine(deps: EngineDeps) {
         let result: string;
         if (!tool) result = "I don't have a tool for that.";
         else if (call.args === null) result = "That request wasn't in the right form.";
-        else if (tool.gate === "free") result = await execute(tool, call.args, ctx);
+        else if (tool.gate === "free" || (c.verified && ctx.channel === "voice" && !c.locked)) {
+          result = await execute(tool, call.args, ctx);
+          if (tool.gate !== "free" && tool.working) ctx.say?.(tool.working);
+        }
         else {
           const gate = tool.gate === "passphrase" || deps.confirmWith(channel) === "passphrase" ? "passphrase" : "yes";
           const parsed = tool.schema.safeParse(call.args);

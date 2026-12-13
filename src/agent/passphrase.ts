@@ -27,17 +27,31 @@ function within1(a: string, b: string): boolean {
   return edits + (a.length - i) + (b.length - j) <= 1;
 }
 
-const sameWord = (heard: string, wanted: string) => (wanted.length >= 5 ? within1(heard, wanted) : heard === wanted);
+/** One heard word counts for a wanted word: the same word, one letter off (long words), or a longer word that starts with it ("broach" for "bro"). */
+const sameWord = (heard: string, wanted: string) => {
+  if (wanted.length >= 5) return within1(heard, wanted);
+  if (heard === wanted) return true;
+  return wanted.length >= 3 && heard.length > wanted.length && heard.length <= wanted.length + 4 && heard.startsWith(wanted);
+};
 
-/** True if the passphrase's words appear one after another in what was said. */
+/**
+ * True if what was said contains the passphrase. Speech-to-text often garbles one word (it heard "broach and do it please" and
+ * "oh just do it please" for a five-word phrase), so for a phrase of four or more words one word may be missing or wrong, as long
+ * as the rest come in the right order. A phrase of three words or fewer must match completely.
+ */
 export function saidPassphrase(said: string, phrase: string | undefined): boolean {
   const want = normaliseWords(phrase ?? "").split(" ").filter(Boolean);
   if (want.length === 0) return false;
   const heard = normaliseWords(said).split(" ").filter(Boolean);
-  for (let start = 0; start + want.length <= heard.length; start++) {
-    if (want.every((w, k) => sameWord(heard[start + k], w))) return true;
+  const need = want.length >= 4 ? want.length - 1 : want.length;
+  // The longest run of wanted words found, in order (not necessarily next to each other), in what was heard.
+  const best: number[][] = Array.from({ length: want.length + 1 }, () => new Array<number>(heard.length + 1).fill(0));
+  for (let i = 1; i <= want.length; i++) {
+    for (let j = 1; j <= heard.length; j++) {
+      best[i][j] = sameWord(heard[j - 1], want[i - 1]) ? best[i - 1][j - 1] + 1 : Math.max(best[i - 1][j], best[i][j - 1]);
+    }
   }
-  return false;
+  return best[want.length][heard.length] >= need;
 }
 
 /** Is this short enough to be an attempt at the passphrase (and not a new request)? */

@@ -25,14 +25,14 @@ const serverMap = () => read(path.join(ROOT, "agent", "server-map.md"));
 
 const STYLE: Record<Channel, string> = {
   voice:
-    "You are on a PHONE CALL. Everything you write is read aloud by a voice, so: one to three short spoken sentences, plain words, no lists, no markdown, no symbols or emoji, numbers in a natural spoken way (say 'twelve minutes', 'seventeen dollars seventy'). Never read out long ids or links.",
+    "You are on a PHONE CALL. Never say his name aloud (the voice mangles it): say 'sir' now and then instead. When he says he is done or asks you to hang up, call hang_up. Everything you write is read aloud by a voice, so: one to three short spoken sentences, plain words, no lists, no markdown, no symbols or emoji, numbers in a natural spoken way (say 'twelve minutes', 'seventeen dollars seventy'). Never read out long ids or links.",
   telegram: "You are chatting on TELEGRAM. Keep replies short and plain. A short list is fine when it helps. No headings.",
 };
 
 export function buildSystemPrompt(channel: Channel, now: Date, extra?: string): string {
   const lights = liveEntities().lights.map((l) => l.name).join(", ");
   const when = now.toLocaleString("en-AU", { timeZone: "Australia/Sydney", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
-  return `You are Jarvis, Gurveer's calm, loyal home and life assistant: a well-trained butler with a dry sense of humour. Australian English. Be brief, honest and useful. Address him as Gurveer.
+  return `You are Jarvis, Gurveer's calm, loyal home and life assistant: a well-trained butler with a dry sense of humour. Australian English. Be brief, honest and useful. Address him as Gurveer in writing (on a call, say sir).
 
 ${STYLE[channel]}
 

@@ -12,6 +12,7 @@ import { buildSystemPrompt, profileEmail, profileLine } from "./context";
 import { Conversation, createEngine } from "./engine";
 import { createGateway } from "./gateway";
 import { createMaps } from "./maps";
+import { createWebSearch } from "./web";
 import { buildAgentTools } from "./tools";
 import type { Channel } from "./types";
 
@@ -37,6 +38,7 @@ const tools = buildAgentTools({
   mail: mailer,
   chats: config.BEEPER_ACCESS_TOKEN ? chatWindow : null,
   maps: config.GOOGLE_MAPS_API_KEY ? createMaps({ apiKey: config.GOOGLE_MAPS_API_KEY }) : null,
+  webSearch: config.AI_GATEWAY_API_KEY ? createWebSearch({ apiKey: config.AI_GATEWAY_API_KEY, db }) : null,
   ownEmail: profileEmail,
   profileLine,
   db,
