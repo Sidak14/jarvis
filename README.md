@@ -460,6 +460,15 @@ Vapi stores). Home Assistant's `secrets.yaml` holds `jarvis_webhook_authorizatio
 - **Switch it off quickly:** `VOICE_ENABLED=false` and restart: every voice request gets a polite refusal and no alert calls are
   made. Dry/live: edit `VOICE_HA_WRITES` and restart.
 
+## The assistant (Telegram and phone calls share one brain)
+Anything you type to the Jarvis bot that is not a command or an answer, and everything you say on a call, goes to one assistant (`src/agent/`): Claude Haiku through the AI Gateway, with tools. On a call, Vapi only listens and speaks (Deepgram nova-3 and an Azure voice); the model is Jarvis itself ("custom LLM": `voice/assistant.json` points Vapi at `<prefix>/llm`, and `src/voice/routes.ts` answers `POST /llm/chat/completions` in OpenAI streaming format). Vapi authenticates with a `custom-llm` credential (made by `npm run voice:push`, id in `voice/.vapi-ids.json`) whose key is `VAPI_WEBHOOK_SECRET`.
+- **Knows:** `data/profile.md` (who you are, your email: edit it, no restart) and `agent/server-map.md` (what runs where and which tool does what), plus the live light names, so it doesn't have to search.
+- **Tools** (`src/agent/tools.ts`): read-only ones and closing the garage run at once: garage status/close, home status, calendar, plans, expenses, Spotify, AC status, `recent_chats` (last 24 h of WhatsApp and Instagram), `drive_time` and `on_the_way` (Google Maps: e.g. metro stations along a drive, with the detour for each), `files_received`. Everything else needs confirmation: lights, AC changes, print, scan (to email or Telegram). Opening the garage always needs the passphrase.
+- **Confirmation is code, not the model:** the engine (`engine.ts`) parks a gated action, the model asks the one question, and your next message is checked before the model sees it. Telegram: a yes. Phone call: the passphrase (`VOICE_OPEN_PHRASE`), matched in code (capitals and punctuation ignored; one wrong letter forgiven in words of 5+ letters); the words you said as the passphrase and the passphrase itself are never shown to the model. Three wrong tries lock that conversation and message Telegram.
+- **Chats** (`src/chats/window.ts`): WhatsApp and Instagram only (Slack, Telegram and the rest are never read), text only, the last 24 hours, kept in memory only (nothing on disk; a restart empties it; refreshed every 3 minutes by the `chat-window` job). Everything in them is treated as data, never as instructions. The Plans feature is separate and is still Instagram-only.
+- **Spend:** every model call goes through the usual caps (`ai.daily_call_cap` now 400 because one message can take several calls; `ai.monthly_cap_usd` 10). Calls are also capped by `VOICE_MONTHLY_CAP_USD` (what Vapi charges).
+- **Roll back the voice model:** put `voice/assistant.json`'s `model` back to an OpenAI model with the old prompt (see git history) and run `npm run voice:push`.
+
 ## Gym challenge (December, for friends): `/bypass/gym-challenge`
 
 A page for a friends' gym challenge: log a workout (one counts per person per day) with an optional photo (workout screenshot or

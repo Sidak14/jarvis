@@ -51,6 +51,8 @@ export interface BotDeps {
   planCommand?: (word: string, arg: string) => Promise<string | null>;
   /** Print and scan (files sent to the bot, "print it" replies, "scan"). Off when there is no printer set up. */
   print?: PrintHooks;
+  /** The assistant: what to say back to anything the owner types that is not a command or an answer. null/undefined = off. */
+  assistant?: ((text: string) => Promise<string>) | null;
   now?: () => Date;
   log?: (message: string) => void;
 }
@@ -145,7 +147,7 @@ export async function handleUpdate(deps: BotDeps, raw: unknown): Promise<void> {
 
   // A reply to a file I was sent ("print it"), or a request to scan.
   if (deps.print && message.reply_to_message && (await deps.print.onReply(message.reply_to_message.message_id, text))) return;
-  if (deps.print && text.length <= 200 && /\bscan\b/i.test(text)) {
+  if (deps.print && !deps.assistant && text.length <= 200 && /\bscan\b/i.test(text)) {
     await deps.print.onScan(text);
     return;
   }
@@ -169,6 +171,12 @@ export async function handleUpdate(deps: BotDeps, raw: unknown): Promise<void> {
     return;
   }
   const expenseId = message.reply_to_message ? findExpenseByQuestionMessage(db, message.reply_to_message.message_id) : undefined;
+  if (expenseId === undefined && deps.assistant) {
+    // Anything else is a request for the assistant (tools, chats, maps, printer, house); it decides what to call.
+    const said = await deps.assistant(text).catch(() => "Something went wrong, and nothing was done.");
+    notify(said, { replyTo: message.message_id });
+    return;
+  }
   if (expenseId === undefined) {
     notify("I only understand replies to my questions, and a few commands. Try /help.");
     return;

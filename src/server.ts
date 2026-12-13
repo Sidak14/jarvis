@@ -8,6 +8,7 @@ import { registerGmailExpenses } from "./jobs/gmail-expenses";
 import { registerPlans } from "./jobs/plans";
 import { registerTelegram, startTelegramBot } from "./jobs/telegram";
 import { registerVoice } from "./jobs/voice";
+import { registerChats } from "./jobs/chats";
 import { registerHeartbeat } from "./jobs/heartbeat";
 import { registerSpotifyLikes } from "./jobs/spotify-likes";
 import { stopAllJobs } from "./runner";
@@ -22,6 +23,7 @@ registerGmailExpenses();
 registerTelegram();
 registerPlans();
 registerVoice();
+registerChats();
 
 const stopBot = startTelegramBot();
 

@@ -16,7 +16,7 @@ const POLL_LIMIT_MS = 4000; // a tool must finish in under 8 seconds
 const DRY_LOG = (what: string) => console.log(`[voice] DRY RUN: would ${what}`);
 
 // ---- garage
-async function moveGarage(deps: ToolDeps, want: "open" | "closed", callId: string, now: Date): Promise<ToolResult> {
+export async function moveGarage(deps: ToolDeps, want: "open" | "closed", callId: string, now: Date): Promise<ToolResult> {
   const verb = want === "open" ? "open" : "close";
   const r = await readGarage(deps, now);
   if (r.state === "unavailable") return { speech: `I can't read the garage door, so I won't try to ${verb} it.`, data: { sent: false, reason: "unreadable" } };

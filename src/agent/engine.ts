@@ -1,0 +1,188 @@
+import { z } from "zod";
+import { clean } from "../voice/sanitize";
+import type { ChatMessage, Gateway, ToolSpec } from "./gateway";
+import { lookslikeAttempt, saidPassphrase } from "./passphrase";
+import type { AgentTool, Channel, ToolContext } from "./types";
+
+// The agent: one loop that is the same for Telegram and for phone calls. The model decides which tools to call; THIS code decides
+// whether a tool may run. A tool that needs a yes or the passphrase is parked, the owner is asked, and the owner's next message
+// is checked here, in code, before the model sees it. The model cannot confirm anything itself, and what the owner says as the
+// passphrase is never shown to it.
+
+export const MAX_STEPS = 8;
+const HISTORY_MESSAGES = 16;
+const PENDING_MS = 5 * 60_000;
+const PHRASE_TRIES = 3;
+const MAX_TOOL_TEXT = 6000;
+
+export interface Pending {
+  tool: AgentTool;
+  args: unknown;
+  summary: string;
+  gate: "yes" | "passphrase";
+  createdAt: number;
+}
+
+/** What is remembered between messages of one conversation (one Telegram chat, or one phone call). */
+export class Conversation {
+  history: ChatMessage[] = [];
+  pending: Pending | null = null;
+  failures = 0;
+  locked = false;
+  touched = 0;
+  /** The phone call this conversation is (voice only). */
+  callId?: string;
+}
+
+export interface EngineDeps {
+  gateway: Gateway;
+  tools: AgentTool[];
+  systemPrompt: (channel: Channel, now: Date, extra?: string) => string;
+  /** The passphrase (VOICE_OPEN_PHRASE). Never given to the model. */
+  phrase: () => string | undefined;
+  /** What a "confirm" tool needs on this channel: a yes, or the passphrase. Opening the garage always needs the passphrase. */
+  confirmWith: (channel: Channel) => "yes" | "passphrase";
+  now?: () => Date;
+  onLocked?: () => void;
+  log?: (m: string) => void;
+}
+
+const YES = /^(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead|go for it|please do|yes please|that's right|correct)\b[\s.!]*$/i;
+const NO = /^(no|nope|nah|cancel|stop|never ?mind|forget it|don'?t|leave it|abort)\b/i;
+
+const specOf = (t: AgentTool): ToolSpec => {
+  const { $schema, ...parameters } = z.toJSONSchema(t.schema) as Record<string, unknown>;
+  void $schema;
+  return { name: t.name, description: t.description, parameters };
+};
+
+export function createEngine(deps: EngineDeps) {
+  const now = () => (deps.now ?? (() => new Date()))();
+  const log = deps.log ?? (() => {});
+  const byName = new Map(deps.tools.map((t) => [t.name, t]));
+  const specs = deps.tools.map(specOf);
+
+  async function execute(tool: AgentTool, rawArgs: unknown, ctx: ToolContext): Promise<string> {
+    const parsed = tool.schema.safeParse(rawArgs ?? {});
+    if (!parsed.success) return "That request wasn't in the right form.";
+    try {
+      const out = await Promise.race([
+        tool.run(parsed.data as never, ctx),
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("timeout")), 25_000).unref?.()),
+      ]);
+      return clean(out, MAX_TOOL_TEXT);
+    } catch (err) {
+      log(`tool ${tool.name} failed: ${(err as Error).message}`);
+      return (err as Error).message === "timeout" ? "That took too long." : "That didn't work.";
+    }
+  }
+
+  const remember = (c: Conversation, user: string, assistant: string) => {
+    c.history.push({ role: "user", content: user }, { role: "assistant", content: assistant });
+    if (c.history.length > HISTORY_MESSAGES) c.history.splice(0, c.history.length - HISTORY_MESSAGES);
+  };
+
+  /** Deals with the owner's answer to a parked action, in code. Returns the reply, or null if the message is something else. */
+  async function answerPending(c: Conversation, text: string, ctx: ToolContext): Promise<string | null> {
+    const p = c.pending;
+    if (!p) return null;
+    if (now().getTime() - p.createdAt > PENDING_MS) {
+      c.pending = null;
+      return null;
+    }
+    const short = text.trim();
+    if (NO.test(short) && short.split(/\s+/).length <= 4) {
+      c.pending = null;
+      remember(c, "(cancelled)", "OK, cancelled.");
+      return "OK, cancelled.";
+    }
+    if (p.gate === "yes") {
+      if (!YES.test(short)) {
+        c.pending = null; // something else: carry on as a new request
+        return null;
+      }
+      c.pending = null;
+      const result = await execute(p.tool, p.args, ctx);
+      remember(c, "(confirmed)", result);
+      return result;
+    }
+    // passphrase
+    if (c.locked) {
+      c.pending = null;
+      return "I can't do that on this call.";
+    }
+    if (!lookslikeAttempt(short, deps.phrase())) {
+      c.pending = null;
+      return null;
+    }
+    if (saidPassphrase(short, deps.phrase())) {
+      c.failures = 0;
+      c.pending = null;
+      const result = await execute(p.tool, p.args, ctx);
+      remember(c, "(gave the passphrase)", result);
+      return result;
+    }
+    c.failures++;
+    if (c.failures >= PHRASE_TRIES) {
+      c.locked = true;
+      c.pending = null;
+      deps.onLocked?.();
+      remember(c, "(wrong passphrase)", "That's not right. I can't do that on this call.");
+      return "That's not right. I can't do that on this call.";
+    }
+    remember(c, "(wrong passphrase)", "That's not right.");
+    return `That's not right. ${PHRASE_TRIES - c.failures === 1 ? "One more try." : "Try again, or say cancel."}`;
+  }
+
+  /** One owner message in, the words to say or send out. `onWorking` is called once if tools are about to take a moment. */
+  async function respond(c: Conversation, text: string, channel: Channel, onWorking?: () => void, extra?: string): Promise<string> {
+    const ctx: ToolContext = { now: now(), channel, callId: c.callId };
+    c.touched = now().getTime();
+
+    const direct = await answerPending(c, text, ctx);
+    if (direct !== null) return direct;
+
+    const messages: ChatMessage[] = [{ role: "system", content: deps.systemPrompt(channel, ctx.now, extra) }, ...c.history, { role: "user", content: text }];
+    let announced = false;
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const turn = await deps.gateway(messages, specs);
+      if (turn.toolCalls.length === 0) {
+        const said = (turn.content ?? "").trim() || "Sorry, I didn't get that.";
+        remember(c, text, said);
+        return said;
+      }
+      if (!announced) {
+        announced = true;
+        onWorking?.();
+      }
+      messages.push({ role: "assistant", content: turn.content, tool_calls: turn.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: t.raw } })) });
+      for (const call of turn.toolCalls) {
+        const tool = byName.get(call.name);
+        let result: string;
+        if (!tool) result = "I don't have a tool for that.";
+        else if (call.args === null) result = "That request wasn't in the right form.";
+        else if (tool.gate === "free") result = await execute(tool, call.args, ctx);
+        else {
+          const gate = tool.gate === "passphrase" || deps.confirmWith(channel) === "passphrase" ? "passphrase" : "yes";
+          const parsed = tool.schema.safeParse(call.args);
+          if (!parsed.success) result = "That request wasn't in the right form.";
+          else if (c.pending && c.pending.tool !== tool) result = "One thing at a time: ask the owner about the first action before this one.";
+          else {
+            const summary = tool.describe ? tool.describe(parsed.data as never) : tool.name;
+            c.pending = { tool, args: parsed.data, summary, gate, createdAt: now().getTime() };
+            result =
+              gate === "passphrase"
+                ? `NOT DONE YET. This needs the owner's passphrase. Say in one short sentence that you can do it (${summary}) and ask: what's the passphrase? You do not know the passphrase and must never guess, hint at it or discuss it. Their next message is checked by a separate program, not by you.`
+                : `NOT DONE YET. This needs the owner's confirmation. Ask in one short sentence: ${summary}? They will answer yes or no. Do not say it is done.`;
+          }
+        }
+        messages.push({ role: "tool", tool_call_id: call.id, content: result });
+      }
+    }
+    const said = "That's taking too many steps. Could you ask it a simpler way?";
+    remember(c, text, said);
+    return said;
+  }
+
+  return { respond, specs };
+}

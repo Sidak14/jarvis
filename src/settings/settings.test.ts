@@ -50,7 +50,7 @@ describe("settings", () => {
   });
 
   it("the old hard-coded values are the defaults", () => {
-    assert.deepEqual([settings.num("ai.monthly_cap_usd"), settings.num("ai.daily_call_cap"), settings.num("spotify.play_threshold"), settings.num("spotify.window_days")], [10, 100, 4, 2]);
+    assert.deepEqual([settings.num("ai.monthly_cap_usd"), settings.num("ai.daily_call_cap"), settings.num("spotify.play_threshold"), settings.num("spotify.window_days")], [10, 400, 4, 2]);
     assert.deepEqual([settings.num("voice.min_gap_minutes"), settings.num("voice.max_calls_per_day"), settings.num("location.leave_wait_seconds"), settings.num("location.left_open_minutes")], [30, 3, 60, 3]);
   });
 

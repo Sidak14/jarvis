@@ -10,6 +10,7 @@ import { notify } from "../telegram";
 import { budget, budgetAlert, recordUsage } from "./budget";
 import { acceptCall, finishCall, logToolCall, maskPhone, registerCall, samePhone, type CallRow } from "./calls";
 import { realRegistry } from "./wiring";
+import { assistant } from "../agent";
 import type { ToolRegistry } from "./registry";
 import { CallSecurity } from "./session";
 import { DISABLED_MESSAGE, LIMIT_MESSAGE, STRANGER_MESSAGE } from "./settings";
@@ -36,6 +37,8 @@ export interface VoiceDeps {
   notify: (text: string, options?: { dedupeKey?: string; cooldownMs?: number; canWait?: boolean }) => unknown;
   /** Called with the finished call (for the alert follow-up: Telegram if nobody answered). */
   onCallEnded?: (call: CallRow) => void;
+  /** The assistant that answers on a call (see /llm/chat/completions below). null = off. */
+  assistant?: { reply(key: string, channel: "voice", text: string, onWorking?: () => void, extra?: string): Promise<string> } | null;
   now?: () => Date;
   log?: (m: string) => void;
 }
@@ -47,6 +50,16 @@ const isAuthorized = (header: string | undefined, secret: string | undefined): b
 };
 
 const money = (n: number | null) => (n === null ? "" : `, $${n.toFixed(2)}`);
+
+/** One spoken answer in OpenAI chat-completions form: a stream of server-sent events (what Vapi asks for), or plain JSON. */
+const chunkOf = (delta: object, finish: string | null) =>
+  `data: ${JSON.stringify({ id: "chatcmpl-jarvis", created: Math.floor(Date.now() / 1000), model: "jarvis", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+export const sse = (text: string) => chunkOf({ role: "assistant", content: text }, null);
+export const sseEnd = () => chunkOf({}, "stop") + "data: [DONE]\n\n";
+function reply(c: import("hono").Context, text: string, stream: boolean): Response {
+  if (!stream) return c.json({ id: "chatcmpl-jarvis", created: Math.floor(Date.now() / 1000), model: "jarvis", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
+  return new Response(sse(text) + sseEnd(), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+}
 
 export function createVoiceApp(deps: VoiceDeps): Hono {
   const app = new Hono();
@@ -80,6 +93,55 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
       items.push(outcome.ok ? { id: r.id, name: r.name, result: JSON.stringify({ say: outcome.result.speech, data: outcome.result.data ?? null }) } : { id: r.id, name: r.name, error: outcome.error });
     }
     return c.json(toolResponse(items));
+  });
+
+  // Vapi's "custom LLM": it listens and speaks, and for every thing the caller says it asks THIS endpoint (OpenAI chat-completions
+  // format) what to say back. Jarvis's assistant (a stronger model with all the tools) answers; Vapi only does speech.
+  app.post("/llm/chat/completions", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { messages?: { role?: string; content?: unknown }[]; stream?: boolean; call?: unknown } | null;
+    if (!body || !Array.isArray(body.messages)) return c.json({ error: "bad request" }, 400);
+    const call = parseCall(body.call);
+    const done = (text: string) => reply(c, text, body.stream !== false);
+    if (!deps.enabled) return done(DISABLED_MESSAGE);
+    if (!acceptCall(deps.db, call, deps.ownerPhone, now()) || !call) {
+      log(`assistant request refused: unknown call (body keys: ${Object.keys(body).join(",")})`);
+      return done("I can't do that on this call.");
+    }
+    if (budget(deps.db, now(), cap()).level === "capped") return done(LIMIT_MESSAGE);
+    if (!deps.assistant) return done("My assistant isn't set up yet.");
+    const last = [...body.messages].reverse().find((m) => m.role === "user");
+    const said = typeof last?.content === "string" ? last.content : Array.isArray(last?.content) ? (last.content as { text?: string }[]).map((p) => p.text ?? "").join(" ") : "";
+    if (!said.trim()) return done("Sorry, I didn't catch that.");
+    // The assistant's own prompt is built in Jarvis. The one thing taken from Vapi's is the paragraph about an outbound alert call.
+    const system = body.messages.find((m) => m.role === "system");
+    const extra = typeof system?.content === "string" ? system.content.trim().slice(0, 1500) : "";
+    const started = performance.now();
+    const assistant = deps.assistant;
+    const id = call.id;
+    const run = (working?: () => void) => assistant.reply(id, "voice", said.trim().slice(0, 1000), working, extra || undefined);
+    if (body.stream === false) {
+      const text = await run();
+      logToolCall(deps.db, id, "assistant", "ok", performance.now() - started, undefined, now());
+      return reply(c, text, false);
+    }
+    // Streaming: if the assistant needs tools, say "One moment." at once, so the line is not silent while it works.
+    const enc = new TextEncoder();
+    return new Response(
+      new ReadableStream({
+        async start(controller) {
+          const send = (text: string) => controller.enqueue(enc.encode(sse(text)));
+          try {
+            send(await run(() => send("One moment. ")).then((t) => t));
+          } catch {
+            send("Something went wrong on my side.");
+          }
+          logToolCall(deps.db, id, "assistant", "ok", performance.now() - started, undefined, now());
+          controller.enqueue(enc.encode(sseEnd()));
+          controller.close();
+        },
+      }),
+      { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } },
+    );
   });
 
   app.post("/events", async (c) => {
@@ -140,6 +202,11 @@ export const setCallEndedHandler = (fn: (call: CallRow) => void) => {
   onCallEnded = fn;
 };
 
+function voiceAssistant(): VoiceDeps["assistant"] {
+  const a = assistant;
+  return a ? { reply: (key, _channel, text, onWorking, extra) => a.reply(key, "voice", text, onWorking, extra) } : null;
+}
+
 export const voiceRoutes = createVoiceApp({
   db,
   registry: realRegistry,
@@ -150,6 +217,7 @@ export const voiceRoutes = createVoiceApp({
   capUsd: () => settings.num("voice.monthly_cap_usd"),
   assistantId: savedAssistantId,
   notify,
+  assistant: voiceAssistant(),
   onCallEnded: (call) => onCallEnded?.(call),
   log: (m) => console.log(`[voice] ${m}`),
 });

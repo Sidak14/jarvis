@@ -26,6 +26,7 @@ import { planCommand } from "./plans";
 import { createPrintHooks } from "../print/telegram";
 import { printService } from "../print";
 import { mailer } from "../mail";
+import { assistant } from "../agent";
 
 /**
  * The Telegram jobs. These run often, so they are "quiet": a run that did nothing is not
@@ -80,6 +81,11 @@ export function registerTelegram(): void {
   );
 }
 
+const assistantFor = (): ((text: string) => Promise<string>) | null => {
+  const a = assistant;
+  return a ? (text) => a.reply("telegram", "telegram", text) : null;
+};
+
 /** Start long polling for the owner's messages. Returns a function that stops it. */
 export function startTelegramBot(): () => void {
   if (!telegramApi) {
@@ -113,6 +119,7 @@ export function startTelegramBot(): () => void {
           onLabelled: () => triggerJob(SYNC_JOB), // push the new Category/Purpose to the Sheet soon
           llm: config.AI_GATEWAY_API_KEY ? createGatewayLlm({ apiKey: config.AI_GATEWAY_API_KEY, db, feature: "log" }) : null,
           planCommand,
+          assistant: assistantFor(),
           print:
             printService && config.TELEGRAM_OWNER_ID !== undefined
               ? createPrintHooks({

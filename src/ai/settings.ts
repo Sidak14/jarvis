@@ -11,7 +11,7 @@ export const PRICE_PER_INPUT_TOKEN = 0.0000001;
 export const PRICE_PER_OUTPUT_TOKEN = 0.0000005;
 
 /** Hard stops. Past either one, no more LLM calls are made until the day / month rolls over. */
-export const DAILY_CALL_CAP = 100;
+export const DAILY_CALL_CAP = 400; // one assistant message can take several calls (a tool-using loop)
 export const MONTHLY_SPEND_CAP_USD = 10;
 
 /** The provider name used in the api_usage table. */

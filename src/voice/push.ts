@@ -1,11 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config, ROOT } from "../config";
-import { loadEntities } from "./entities";
-import { buildRegistry } from "./tools";
-
-// Only the tools' names and argument shapes are needed here, so no database or Home Assistant is touched.
-const registry = buildRegistry({ db: null as never, entities: loadEntities(), ha: null, calendar: () => null, writes: () => "dry" });
 
 // `npm run voice:push`: make Vapi match voice/assistant.json plus the tool registry. The code is the source of truth:
 // this creates or updates the assistant (and points the phone number at Jarvis), and saves the ids in voice/.vapi-ids.json.
@@ -16,7 +11,7 @@ const API = "https://api.vapi.ai";
 const IDS_FILE = path.join(ROOT, "voice", ".vapi-ids.json");
 const dry = process.argv.includes("--dry");
 
-function readIds(): { assistantId?: string } {
+function readIds(): { assistantId?: string; llmCredentialId?: string } {
   try {
     return JSON.parse(fs.readFileSync(IDS_FILE, "utf8"));
   } catch {
@@ -30,19 +25,22 @@ function serverAuth(): { credentialId: string } | { headers: Record<string, stri
   return { headers: { Authorization: `Bearer ${config.VAPI_WEBHOOK_SECRET}` } };
 }
 
-export function buildAssistant(): Record<string, unknown> {
+export function buildAssistant(llmCredentialId?: string): Record<string, unknown> {
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, "voice", "assistant.json"), "utf8")) as Record<string, unknown> & { model: Record<string, unknown> };
   const url = `https://${config.PUBLIC_HOST}${config.VOICE_PATH_PREFIX}`;
   const { systemPrompt, ...model } = base.model as { systemPrompt: string } & Record<string, unknown>;
+  // The model is Jarvis itself ("custom LLM"): Vapi does the listening and speaking and asks <prefix>/llm/chat/completions what to say.
   const { extraTools, ...rest } = base as Record<string, unknown> & { extraTools?: unknown[] };
   const server = (path: string) => ({ url: `${url}${path}`, timeoutSeconds: 10, ...serverAuth() });
   return {
     ...rest,
     model: {
       ...model,
+      url: `${url}/llm`,
       messages: [{ role: "system", content: systemPrompt }],
-      tools: [...registry.definitions().map((t) => ({ type: "function", function: t, server: server("/tools") })), ...(extraTools ?? [])],
+      tools: [...(extraTools ?? [])],
     },
+    ...(llmCredentialId ? { credentialIds: [llmCredentialId] } : {}),
     server: server("/events"),
   };
 }
@@ -63,7 +61,16 @@ async function vapi(method: string, route: string, body?: unknown): Promise<Reco
 const hide = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x) => (k === "Authorization" ? "Bearer ***" : k === "credentialId" ? "***" : x)));
 
 async function main(): Promise<void> {
-  const assistant = buildAssistant();
+  let credentialId = readIds().llmCredentialId;
+  if (!dry && !credentialId) {
+    // How Vapi proves itself to Jarvis's /llm endpoint: a "custom-llm" credential whose key is sent as the bearer token.
+    if (!config.VAPI_API_KEY || !config.VAPI_WEBHOOK_SECRET) throw new Error("VAPI_API_KEY and VAPI_WEBHOOK_SECRET must be set in .env");
+    const made = await vapi("POST", "/credential", { provider: "custom-llm", apiKey: config.VAPI_WEBHOOK_SECRET, name: "jarvis-llm" });
+    credentialId = String(made.id);
+    fs.writeFileSync(IDS_FILE, JSON.stringify({ ...readIds(), llmCredentialId: credentialId }, null, 2) + "\n", { mode: 0o600 });
+    console.log("created the credential Vapi uses to call Jarvis's /llm endpoint");
+  }
+  const assistant = buildAssistant(credentialId ?? (dry ? "(credential id)" : undefined));
   if (dry) {
     console.log(JSON.stringify(hide(assistant), null, 2));
     return;
