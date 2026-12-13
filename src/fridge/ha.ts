@@ -1,3 +1,4 @@
+import { AC_CLIMATE, AC_MAX, AC_MIN, AC_POWER, AC_ZONES, acZoneSensor, acZoneSwitch, type Ac, type AcCommand } from "./ac";
 import { GARAGE_COVER, GARAGE_OPENER, GARAGE_SENSOR, GARAGE_STATUS, garageState, type Garage, type GarageAction } from "./garage";
 import { NEVER_SWITCH } from "./lights";
 import { TV_KEYS, TV_PLAYER, TV_REMOTE, type Tv, type TvKey } from "./tv";
@@ -23,6 +24,10 @@ export interface HaClient {
   tvKey(key: TvKey): Promise<void>;
   /** Switch input. Only a source the TV itself lists is sent. Returns false if it is not one. */
   tvSource(source: string): Promise<boolean>;
+  /** The air conditioner: power, mode, fan, target, room temperature and each zone. */
+  ac(): Promise<Ac>;
+  /** Run one checked command (see parseAcCommand). */
+  acSet(cmd: AcCommand): Promise<void>;
   /** A still picture from a camera (a JPEG). */
   snapshot(entity: string): Promise<{ type: string; body: ArrayBuffer }>;
 }
@@ -125,6 +130,46 @@ export function haClient(baseUrl: string, token: string, fetchFn: FetchFn = fetc
       });
       if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
       return true;
+    },
+
+    async ac() {
+      const res = await fetchFn(`${base}/api/states`, { headers, signal: AbortSignal.timeout(4000) });
+      if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
+      const all = (await res.json()) as { entity_id: string; state: string; attributes?: Record<string, unknown> }[];
+      const by = new Map(all.map((s) => [s.entity_id, s]));
+      const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+      const text = (v: unknown) => (typeof v === "string" && v !== "unknown" && v !== "unavailable" ? v : null);
+      const climate = by.get(AC_CLIMATE);
+      const power = by.get(AC_POWER)?.state;
+      const a = climate?.attributes ?? {};
+      return {
+        power: power === "on" || power === "off" ? power : "unavailable",
+        mode: text(climate?.state),
+        action: text(a.hvac_action),
+        fan: text(a.fan_mode),
+        target: num(a.temperature),
+        current: num(a.current_temperature),
+        min: num(a.min_temp) ?? AC_MIN,
+        max: num(a.max_temp) ?? AC_MAX,
+        zones: AC_ZONES.map((z) => {
+          const sw = by.get(acZoneSwitch(z.id))?.state;
+          const raw = by.get(acZoneSensor(z.id))?.state;
+          const t = raw === undefined || raw.trim() === "" ? NaN : Number(raw); // "unknown" and "unavailable" are NaN: no reading
+          return { id: z.id, name: z.name, on: sw === "on" ? true : sw === "off" ? false : null, temp: Number.isFinite(t) ? t : null };
+        }),
+      };
+    },
+
+    async acSet(cmd) {
+      let path: string;
+      let body: Record<string, unknown>;
+      if ("zone" in cmd) [path, body] = [`switch/${cmd.on ? "turn_on" : "turn_off"}`, { entity_id: acZoneSwitch(cmd.zone) }];
+      else if ("power" in cmd) [path, body] = [`switch/${cmd.power ? "turn_on" : "turn_off"}`, { entity_id: AC_POWER }];
+      else if ("mode" in cmd) [path, body] = ["climate/set_hvac_mode", { entity_id: AC_CLIMATE, hvac_mode: cmd.mode }];
+      else if ("fan" in cmd) [path, body] = ["climate/set_fan_mode", { entity_id: AC_CLIMATE, fan_mode: cmd.fan }];
+      else [path, body] = ["climate/set_temperature", { entity_id: AC_CLIMATE, temperature: cmd.target }];
+      const res = await fetchFn(`${base}/api/services/${path}`, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
     },
 
     async snapshot(entity) {

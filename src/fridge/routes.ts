@@ -7,11 +7,12 @@ import { currentLocation, PEOPLE } from "../location/store";
 import { calendarAuth } from "../plans/index";
 import { createCalendarClient } from "../plans/calendar";
 import { checkAccess, dashboardLogin, type AccessDeps } from "./access";
+import { parseAcCommand } from "./ac";
 import type { GarageAction } from "./garage";
 import { CAMERAS, cameraById } from "./cameras";
 import { haClient, type HaClient } from "./ha";
 import { ALL_LIGHTS, LIGHTS, lightById } from "./lights";
-import { camerasPage, homePage, lightsPage, tvPage } from "./page";
+import { acPage, camerasPage, homePage, lightsPage, tvPage } from "./page";
 import { isTvKey } from "./tv";
 import { weekBusy, type DayBusy } from "./week";
 
@@ -43,6 +44,7 @@ const ASSETS: Record<string, string> = {
   "lights.js": JS,
   "tv.js": JS,
   "cameras.js": JS,
+  "ac.js": JS,
 };
 
 /** A camera picture is kept this long, so a few screens watching do not each ask the camera. */
@@ -69,6 +71,7 @@ export function createHomeApp(deps: HomeDeps): Hono {
   app.get("/lights", (c) => c.html(lightsPage()));
   app.get("/tv", (c) => c.html(tvPage()));
   app.get("/cameras", (c) => c.html(camerasPage()));
+  app.get("/ac", (c) => c.html(acPage()));
 
   app.get("/assets/:file", (c) => {
     const name = c.req.param("file");
@@ -172,6 +175,31 @@ export function createHomeApp(deps: HomeDeps): Hono {
       console.error("[home] TV command failed:", (err as Error).message);
       return c.json({ error: "The TV didn't answer" }, 502);
     }
+    return c.json({ ok: true });
+  });
+
+  // The air conditioner: its state, or one checked command (power, mode, fan, target, a zone). Nothing else gets through.
+  app.get("/api/ac", async (c) => {
+    if (!deps.ha) return c.json({ error: "Home Assistant isn't set up" });
+    try {
+      return c.json({ ac: await deps.ha.ac() });
+    } catch {
+      return c.json({ error: "Home Assistant isn't answering" });
+    }
+  });
+  app.post("/api/ac", async (c) => {
+    if (!fromOurPage(c)) return c.json({ error: "bad request" }, 403);
+    const cmd = parseAcCommand(await c.req.json().catch(() => null));
+    if (!cmd) return c.json({ error: "bad request" }, 400);
+    if (!deps.ha) return c.json({ error: "Home Assistant isn't set up" }, 503);
+    try {
+      await deps.ha.acSet(cmd);
+    } catch (err) {
+      console.error("[home] AC command failed:", (err as Error).message);
+      return c.json({ error: "The air conditioner didn't answer" }, 502);
+    }
+    const who = checkAccess(c, deps.access);
+    console.log(`[home] AC ${JSON.stringify(cmd)} (${who.verdict}${who.email ? ` ${who.email}` : ""})`);
     return c.json({ ok: true });
   });
 

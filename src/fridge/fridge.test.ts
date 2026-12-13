@@ -6,6 +6,7 @@ import type { Garage, GarageAction, GarageState } from "./garage";
 import { haClient, type HaClient, type LightState } from "./ha";
 import { ALL_LIGHTS, LIGHTS, NEVER_SWITCH } from "./lights";
 import { CAMERAS } from "./cameras";
+import { AC_ZONES, parseAcCommand, type Ac, type AcCommand } from "./ac";
 import { TV_KEYS, type Tv, type TvKey } from "./tv";
 import { createHomeApp } from "./routes";
 import { rangeLabel, weekBusy } from "./week";
@@ -198,6 +199,49 @@ describe("haClient", () => {
     assert.equal(await ha.tvSource("HDMI"), true);
   });
 
+  it("reads the air conditioner, and a zone with no temperature reading has temp null", async () => {
+    const P = "aconnect001ec04a75db";
+    const states = [
+      { entity_id: `climate.${P}_climate`, state: "cool", attributes: { temperature: 22, current_temperature: 26.5, fan_mode: "high", hvac_action: "cooling", min_temp: 16, max_temp: 30 } },
+      { entity_id: `switch.${P}_power`, state: "on" },
+      { entity_id: `switch.${P}_zone_family`, state: "on" },
+      { entity_id: `switch.${P}_zone_lounge`, state: "off" },
+      { entity_id: `sensor.${P}_zone_temperature_family`, state: "24.5" },
+      { entity_id: `sensor.${P}_zone_temperature_lounge`, state: "unknown" },
+      { entity_id: `sensor.${P}_zone_temperature_rumpus`, state: "unavailable" },
+    ];
+    const ha = haClient("http://ha.test", "T", async () => json(states));
+    const ac = await ha.ac();
+    assert.deepEqual([ac.power, ac.mode, ac.action, ac.fan, ac.target, ac.current], ["on", "cool", "cooling", "high", 22, 26.5]);
+    const z = (id: string) => ac.zones.find((x) => x.id === id)!;
+    assert.deepEqual([z("family").on, z("family").temp], [true, 24.5]);
+    assert.deepEqual([z("lounge").on, z("lounge").temp], [false, null]);
+    assert.equal(z("rumpus").temp, null);
+    assert.equal(z("rumpus").on, null, "no switch state at all is unknown, not off");
+    assert.equal(ac.zones.length, AC_ZONES.length);
+  });
+
+  it("sends each air conditioner command to the one right Home Assistant service", async () => {
+    const calls: { url: string; body: string }[] = [];
+    const ha = haClient("http://ha.test", "T", async (url, init) => {
+      calls.push({ url, body: init?.body as string });
+      return json([]);
+    });
+    const P = "aconnect001ec04a75db";
+    await ha.acSet({ power: false });
+    await ha.acSet({ mode: "heat" });
+    await ha.acSet({ fan: "low" });
+    await ha.acSet({ target: 21.5 });
+    await ha.acSet({ zone: "lounge", on: true });
+    assert.deepEqual(calls, [
+      { url: "http://ha.test/api/services/switch/turn_off", body: `{"entity_id":"switch.${P}_power"}` },
+      { url: "http://ha.test/api/services/climate/set_hvac_mode", body: `{"entity_id":"climate.${P}_climate","hvac_mode":"heat"}` },
+      { url: "http://ha.test/api/services/climate/set_fan_mode", body: `{"entity_id":"climate.${P}_climate","fan_mode":"low"}` },
+      { url: "http://ha.test/api/services/climate/set_temperature", body: `{"entity_id":"climate.${P}_climate","temperature":21.5}` },
+      { url: "http://ha.test/api/services/switch/turn_on", body: `{"entity_id":"switch.${P}_zone_lounge"}` },
+    ]);
+  });
+
   it("an odd garage status is 'unavailable'", async () => {
     const ha = haClient("http://ha.test", "T", async () => json({ state: "unknown" }));
     assert.deepEqual(await ha.garage(), { state: "unavailable", opener: false });
@@ -207,6 +251,18 @@ describe("haClient", () => {
     const ha = haClient("http://ha.test", "T", async () => json({}, 401));
     await assert.rejects(ha.states(["switch.a"]));
     await assert.rejects(ha.setSwitch("switch.a", true));
+  });
+});
+
+describe("air conditioner commands", () => {
+  it("accepts only the known modes, fan speeds and zones, and keeps the target in range in half degrees", () => {
+    assert.deepEqual(parseAcCommand({ mode: "heat_cool" }), { mode: "heat_cool" });
+    assert.deepEqual(parseAcCommand({ fan: "medium" }), { fan: "medium" });
+    assert.deepEqual(parseAcCommand({ power: true }), { power: true });
+    assert.deepEqual(parseAcCommand({ zone: "guest_bed", on: false }), { zone: "guest_bed", on: false });
+    assert.deepEqual(parseAcCommand({ target: 21.7 }), { target: 21.5 });
+    for (const bad of [null, "cool", {}, { mode: "off" }, { mode: "toString" }, { fan: "turbo" }, { zone: "garage", on: true }, { zone: "lounge" }, { target: 15.5 }, { target: 31 }, { target: NaN }, { target: "22" }, { power: "yes" }])
+      assert.equal(parseAcCommand(bad), null, JSON.stringify(bad));
   });
 });
 
@@ -232,6 +288,8 @@ function fakeHa() {
   const keys: TvKey[] = [];
   const sources: string[] = [];
   const snapshots: string[] = [];
+  const acCommands: AcCommand[] = [];
+  const acState: Ac = { power: "on", mode: "cool", action: "cooling", fan: "high", target: 22, current: 26.5, min: 16, max: 30, zones: [{ id: "family", name: "Family", on: true, temp: null }] };
   const tv: Tv = { state: "on", muted: false, volume: 13, sources: ["TV", "HDMI"], source: "TV" };
   let garage: GarageState = "closed";
   const ha: HaClient = {
@@ -267,12 +325,18 @@ function fakeHa() {
       sources.push(source);
       return true;
     },
+    async ac() {
+      return acState;
+    },
+    async acSet(cmd) {
+      acCommands.push(cmd);
+    },
     async snapshot(entity) {
       snapshots.push(entity);
       return { type: "image/jpeg", body: new TextEncoder().encode("jpeg-bytes").buffer as ArrayBuffer };
     },
   };
-  return { ha, states, switched, pressed, keys, sources, snapshots, setGarage: (g: GarageState) => (garage = g) };
+  return { ha, states, switched, pressed, keys, sources, snapshots, acCommands, setGarage: (g: GarageState) => (garage = g) };
 }
 
 const IN = { host: LOCAL }; // this Mac: let in
@@ -399,13 +463,13 @@ describe("home screen routes", () => {
 
   it("each page is served, with the tabs, and a stranger can't see any of them", async () => {
     const { app } = make();
-    for (const [path, word] of [["/lights", "All lights"], ["/tv", "Power"], ["/cameras", "Cameras"]] as const) {
+    for (const [path, word] of [["/lights", "All lights"], ["/tv", "Power"], ["/ac", "Fan speed"], ["/cameras", "Cameras"]] as const) {
       const html = await (await app.request(path, { headers: IN })).text();
       assert.ok(html.includes(word), path);
       assert.ok(html.includes('href="/dashboard/tv"') && html.includes('href="/dashboard/cameras"') && html.includes('href="/dashboard/lights"'), `${path} has the tabs`);
       assert.equal((await app.request(path, { headers: { host: HOST, "cf-connecting-ip": "198.51.100.1" } })).status, 403);
     }
-    for (const f of ["home-common.js", "home.js", "lights.js", "tv.js", "cameras.js"]) assert.equal((await app.request(`/assets/${f}`, { headers: IN })).status, 200, f);
+    for (const f of ["home-common.js", "home.js", "lights.js", "tv.js", "cameras.js", "ac.js"]) assert.equal((await app.request(`/assets/${f}`, { headers: IN })).status, 200, f);
   });
 
   it("sends only the TV keys it knows, and only inputs the TV lists", async () => {
@@ -423,6 +487,25 @@ describe("home screen routes", () => {
     assert.equal(noHeader.status, 403);
     const state = (await (await app.request("/api/tv", { headers: IN })).json()) as { tv: Tv };
     assert.equal(state.tv.volume, 13);
+  });
+
+  it("sends only checked air conditioner commands, and only from our own page", async () => {
+    const { app, acCommands } = make();
+    assert.equal((await post(app, "/api/ac", { mode: "cool" })).status, 200);
+    assert.equal((await post(app, "/api/ac", { target: 23 })).status, 200);
+    assert.equal((await post(app, "/api/ac", { zone: "lounge", on: true })).status, 200);
+    assert.deepEqual(acCommands, [{ mode: "cool" }, { target: 23 }, { zone: "lounge", on: true }]);
+    acCommands.length = 0;
+    for (const bad of [{ mode: "off" }, { target: 99 }, { zone: "../x", on: true }, { entity_id: "switch.shellyswitch25_c8c9a37a653a_channel_2" }, {}])
+      assert.equal((await post(app, "/api/ac", bad)).status, 400, JSON.stringify(bad));
+    const noHeader = await app.request("/api/ac", { method: "POST", headers: { ...IN, "content-type": "application/json" }, body: JSON.stringify({ power: false }) });
+    assert.equal(noHeader.status, 403);
+    assert.deepEqual(acCommands, []);
+    const state = (await (await app.request("/api/ac", { headers: IN })).json()) as { ac: Ac };
+    assert.equal(state.ac.target, 22);
+    const stranger = { host: HOST, "cf-connecting-ip": "198.51.100.1" };
+    assert.equal((await app.request("/api/ac", { headers: stranger })).status, 403);
+    assert.equal((await post(app, "/api/ac", { power: false }, stranger)).status, 403);
   });
 
   it("shows camera pictures for known cameras only, keeps them a moment, and never the token or entity", async () => {
@@ -457,10 +540,12 @@ describe("home screen routes", () => {
     assert.equal((await post(noHa.app, "/api/garage", { action: "open" })).status, 503);
 
     const down = async () => { throw new Error("down"); };
-    const broken = make({ ha: { states: down, setSwitch: down, runScript: down, garage: down, garageStateAgeMs: down, pressGarage: down, tv: down, tvKey: down, tvSource: down, snapshot: down } });
+    const broken = make({ ha: { states: down, setSwitch: down, runScript: down, garage: down, garageStateAgeMs: down, pressGarage: down, tv: down, tvKey: down, tvSource: down, ac: down, acSet: down, snapshot: down } });
     const body = (await (await broken.app.request("/api/state", { headers: IN })).json()) as { error: string };
     assert.match(body.error, /isn't answering/);
     assert.equal((await post(broken.app, "/api/lights/chandelier", { on: true })).status, 502);
     assert.equal((await post(broken.app, "/api/garage", { action: "open" })).status, 502);
+    assert.equal((await post(broken.app, "/api/ac", { power: true })).status, 502);
+    assert.match(((await (await broken.app.request("/api/ac", { headers: IN })).json()) as { error: string }).error, /isn't answering/);
   });
 });

@@ -1,15 +1,17 @@
 import { h, raw, type Html } from "../ui/html";
+import { AC_FANS, AC_MODES } from "./ac";
 
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "9";
+export const HOME_ASSET_VERSION = "10";
 
-type Tab = "home" | "lights" | "tv" | "cameras";
+type Tab = "home" | "lights" | "tv" | "ac" | "cameras";
 const TABS: { key: Tab; label: string; href: string }[] = [
   { key: "home", label: "Home", href: "/dashboard" },
   { key: "lights", label: "Lights", href: "/dashboard/lights" },
   { key: "tv", label: "TV", href: "/dashboard/tv" },
+  { key: "ac", label: "AC", href: "/dashboard/ac" },
   { key: "cameras", label: "Cameras", href: "/dashboard/cameras" },
 ];
 
@@ -118,6 +120,32 @@ export function camerasPage(): string {
     <h2 class="page-title" id="cam-title">Cameras</h2>
     <div class="cams" id="cams"></div>
     <div class="cam-big" id="cam-big" hidden></div>
+  </section>`,
+  });
+}
+
+export function acPage(): string {
+  const modes = Object.entries(AC_MODES).map(([k, label]) => h`<button type="button" class="rk ac-opt" data-mode="${k}">${label}</button>`);
+  const fans = Object.entries(AC_FANS).map(([k, label]) => h`<button type="button" class="rk ac-opt" data-fan="${k}">${label}</button>`);
+  return frame({
+    tab: "ac",
+    title: "Air conditioner",
+    script: "ac.js",
+    body: h`
+  <section class="card page-card" aria-label="Air conditioner">
+    <div class="tv-head"><h2 class="page-title">Air conditioner</h2><span class="tv-status" id="ac-status">&nbsp;</span></div>
+    <div class="ac-temp">
+      <button type="button" class="rk ac-step" id="ac-down" aria-label="Cooler">−</button>
+      <div class="ac-big"><div class="ac-target" id="ac-target">--</div><div class="ac-now" id="ac-now">&nbsp;</div></div>
+      <button type="button" class="rk ac-step" id="ac-up" aria-label="Warmer">+</button>
+    </div>
+    <button type="button" class="rk rk-power ac-power" id="ac-power">Power</button>
+    <h3 class="ac-label">Mode</h3>
+    <div class="ac-row">${modes}</div>
+    <h3 class="ac-label">Fan speed</h3>
+    <div class="ac-row">${fans}</div>
+    <h3 class="ac-label">Zones</h3>
+    <div class="ac-zones" id="ac-zones"></div>
   </section>`,
   });
 }
