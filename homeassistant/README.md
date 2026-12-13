@@ -83,3 +83,18 @@ Known issues: the NVR's clock/time zone was wrong (about 12 minutes slow and on 
 - **UPnP/IGD (eero)**: WAN status and external IP only. No client management.
 - **Samsung The Frame 55** (QA55LS03AAWXXY): DLNA media player `media_player.samsung_the_frame_55` added. The SamsungTV (remote control) integration is paired too (accepted the Allow prompt on the TV on 13 Nov 2026). Don't send it commands unless asked. Power-on relies on Wake-on-LAN and network standby on the TV.
 - **Matter**: NOT set up. Home Assistant 2026.11 needs a separate matter.js "Matter Server" (the old python-matter-server was retired June 2026) at ws://localhost:5580/ws, and the four Matter devices on the network are already paired to other ecosystems, so each would need a multi-admin share code. Not started.
+
+## Actron air conditioner (custom integration)
+Older Actron Connect unit (**ESP Plus**, Wi-Fi at **192.168.4.49**, web page "AConnect Web Server"), added on 13 Dec 2026 with the community integration https://github.com/fruffin/home-assistant-actron-connect, **pinned to commit `4d4e30b`**. It is third-party code, so `custom_components/` is git-ignored (same as Meross). It is NOT the official `actron_air` integration (that one is only for Que/Neo). Control works partly through Actron's cloud (`que.actronair.com.au`, needs the Actron login); reading state is local.
+Entities (the id comes from the unit's block id, `aconnect001ec04a75db`): `climate.aconnect001ec04a75db_climate` (mode: cool / heat / fan_only / heat_cool / off, fan low / medium / high, target 16-30), `switch.aconnect001ec04a75db_power`, `switch.aconnect001ec04a75db_zone_<name>` for family, lounge, rumpus, master_bed, khushi_room, sidak_room, guest_bed, and `sensor.aconnect001ec04a75db_zone_temperature_<name>`. The Home dashboard has an "Air conditioner" section (thermostat card with mode and fan icons, a zone switch list); a zone's temperature row is hidden while its sensor is `unknown` or `unavailable`.
+Our one patch: the integration crashes when it reloads its saved login (`ActronUser.from_dict` calls `fromisoformat` on a number). `actron/install.sh` applies the fix.
+**Credentials:** `ACTRON_HOST`, `ACTRON_USERNAME`, `ACTRON_PASSWORD` in `~/jarvis/.env` (git-ignored; `.env.example` lists the names). The password is never in git. Home Assistant also keeps it in `.storage/`.
+
+**Set it up again from scratch** (new machine, or the integration got wiped): with Home Assistant running and `HA_URL`, `HA_TOKEN` and the three `ACTRON_*` values in `~/jarvis/.env`:
+1. `bash ~/jarvis/homeassistant/actron/install.sh` (downloads the pinned commit into `config/custom_components/actron_connect` and applies the patch)
+2. `~/jarvis/homeassistant/ha.sh restart`, wait a minute
+3. `python3 -I ~/jarvis/homeassistant/actron/add_entry.py` (logs in to Actron and adds the device; takes up to a minute)
+4. Check: `./ha.sh states aconnect` should list a climate, a power switch and zone switches. The dashboard needs nothing extra; it is in `config/dashboards/home.yaml`.
+If the unit's IP changed, update `ACTRON_HOST` (and give the unit a fixed address in the router). If login fails, check the Actron Connect web app at actronair.com.au/aconnect first.
+Zone temperature sensors may stay `unknown` on some units; that is why the dashboard hides them.
+

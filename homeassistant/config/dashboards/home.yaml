@@ -9,6 +9,127 @@ views:
   type: sections
   max_columns: 3
   sections:
+  # Actron air conditioner (custom integration actron_connect, see homeassistant/README.md).
+  # A zone's temperature row only shows while its sensor has a reading.
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Air conditioner
+      heading_style: title
+      icon: mdi:air-conditioner
+    - type: thermostat
+      entity: climate.aconnect001ec04a75db_climate
+      name: Air Conditioner
+      features:
+      - type: climate-hvac-modes
+        style: icons
+      - type: climate-fan-modes
+        style: icons
+    - type: entities
+      title: Zones
+      show_header_toggle: false
+      entities:
+      - entity: switch.aconnect001ec04a75db_power
+        name: Power
+      - entity: switch.aconnect001ec04a75db_zone_family
+        name: Family
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_family
+          state_not: unknown
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_family
+          state_not: unavailable
+        row:
+          entity: sensor.aconnect001ec04a75db_zone_temperature_family
+          name: Family temperature
+          icon: mdi:thermometer
+      - entity: switch.aconnect001ec04a75db_zone_lounge
+        name: Lounge
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_lounge
+          state_not: unknown
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_lounge
+          state_not: unavailable
+        row:
+          entity: sensor.aconnect001ec04a75db_zone_temperature_lounge
+          name: Lounge temperature
+          icon: mdi:thermometer
+      - entity: switch.aconnect001ec04a75db_zone_rumpus
+        name: Rumpus
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_rumpus
+          state_not: unknown
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_rumpus
+          state_not: unavailable
+        row:
+          entity: sensor.aconnect001ec04a75db_zone_temperature_rumpus
+          name: Rumpus temperature
+          icon: mdi:thermometer
+      - entity: switch.aconnect001ec04a75db_zone_master_bed
+        name: Master Bed
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_master_bed
+          state_not: unknown
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_master_bed
+          state_not: unavailable
+        row:
+          entity: sensor.aconnect001ec04a75db_zone_temperature_master_bed
+          name: Master Bed temperature
+          icon: mdi:thermometer
+      - entity: switch.aconnect001ec04a75db_zone_khushi_room
+        name: Khushi Room
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_khushi_room
+          state_not: unknown
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_khushi_room
+          state_not: unavailable
+        row:
+          entity: sensor.aconnect001ec04a75db_zone_temperature_khushi_room
+          name: Khushi Room temperature
+          icon: mdi:thermometer
+      - entity: switch.aconnect001ec04a75db_zone_sidak_room
+        name: Sidak Room
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_sidak_room
+          state_not: unknown
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_sidak_room
+          state_not: unavailable
+        row:
+          entity: sensor.aconnect001ec04a75db_zone_temperature_sidak_room
+          name: Sidak Room temperature
+          icon: mdi:thermometer
+      - entity: switch.aconnect001ec04a75db_zone_guest_bed
+        name: Guest Bed
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_guest_bed
+          state_not: unknown
+        - condition: state
+          entity: sensor.aconnect001ec04a75db_zone_temperature_guest_bed
+          state_not: unavailable
+        row:
+          entity: sensor.aconnect001ec04a75db_zone_temperature_guest_bed
+          name: Guest Bed temperature
+          icon: mdi:thermometer
   - type: grid
     column_span: 3
     cards:
