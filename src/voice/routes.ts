@@ -38,7 +38,7 @@ export interface VoiceDeps {
   /** Called with the finished call (for the alert follow-up: Telegram if nobody answered). */
   onCallEnded?: (call: CallRow) => void;
   /** The assistant that answers on a call (see /llm/chat/completions below). null = off. */
-  assistant?: { reply(key: string, channel: "voice", text: string, onWorking?: () => void, extra?: string): Promise<string> } | null;
+  assistant?: { reply(key: string, channel: "voice", text: string, onProgress?: (text: string) => void, extra?: string): Promise<string> } | null;
   now?: () => Date;
   log?: (m: string) => void;
 }
@@ -52,6 +52,9 @@ const isAuthorized = (header: string | undefined, secret: string | undefined): b
 const money = (n: number | null) => (n === null ? "" : `, $${n.toFixed(2)}`);
 
 /** One spoken answer in OpenAI chat-completions form: a stream of server-sent events (what Vapi asks for), or plain JSON. */
+/** The voice says "Gurveer" badly; spelled like this it comes out right. */
+export const spokenName = (text: string) => text.replace(/\bGurveer\b/g, "Gur-veer");
+
 const chunkOf = (delta: object, finish: string | null) =>
   `data: ${JSON.stringify({ id: "chatcmpl-jarvis", created: Math.floor(Date.now() / 1000), model: "jarvis", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 export const sse = (text: string) => chunkOf({ role: "assistant", content: text }, null);
@@ -118,20 +121,20 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     const started = performance.now();
     const assistant = deps.assistant;
     const id = call.id;
-    const run = (working?: () => void) => assistant.reply(id, "voice", said.trim().slice(0, 1000), working, extra || undefined);
+    const run = (progress?: (text: string) => void) => assistant.reply(id, "voice", said.trim().slice(0, 1000), progress, extra || undefined);
     if (body.stream === false) {
-      const text = await run();
+      const text = spokenName(await run());
       logToolCall(deps.db, id, "assistant", "ok", performance.now() - started, undefined, now());
       return reply(c, text, false);
     }
-    // Streaming: if the assistant needs tools, say "One moment." at once, so the line is not silent while it works.
+    // Streaming: every note about what it is doing ("Looking at your route first.") is spoken the moment it arrives, so the line is never silent while it works.
     const enc = new TextEncoder();
     return new Response(
       new ReadableStream({
         async start(controller) {
           const send = (text: string) => controller.enqueue(enc.encode(sse(text)));
           try {
-            send(await run(() => send("One moment. ")).then((t) => t));
+            send(spokenName(await run((note) => send(`${spokenName(note)} `))));
           } catch {
             send("Something went wrong on my side.");
           }
@@ -204,7 +207,7 @@ export const setCallEndedHandler = (fn: (call: CallRow) => void) => {
 
 function voiceAssistant(): VoiceDeps["assistant"] {
   const a = assistant;
-  return a ? { reply: (key, _channel, text, onWorking, extra) => a.reply(key, "voice", text, onWorking, extra) } : null;
+  return a ? { reply: (key, _channel, text, onProgress, extra) => a.reply(key, "voice", text, onProgress, extra) } : null;
 }
 
 export const voiceRoutes = createVoiceApp({

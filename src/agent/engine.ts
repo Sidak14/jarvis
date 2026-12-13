@@ -2,7 +2,7 @@ import { z } from "zod";
 import { clean } from "../voice/sanitize";
 import type { ChatMessage, Gateway, ToolSpec } from "./gateway";
 import { lookslikeAttempt, saidPassphrase } from "./passphrase";
-import type { AgentTool, Channel, ToolContext } from "./types";
+import { ToolNote, type AgentTool, type Channel, type ToolContext } from "./types";
 
 // The agent: one loop that is the same for Telegram and for phone calls. The model decides which tools to call; THIS code decides
 // whether a tool may run. A tool that needs a yes or the passphrase is parked, the owner is asked, and the owner's next message
@@ -73,6 +73,7 @@ export function createEngine(deps: EngineDeps) {
       ]);
       return clean(out, MAX_TOOL_TEXT);
     } catch (err) {
+      if (err instanceof ToolNote) return err.message;
       log(`tool ${tool.name} failed: ${(err as Error).message}`);
       return (err as Error).message === "timeout" ? "That took too long." : "That didn't work.";
     }
@@ -110,6 +111,7 @@ export function createEngine(deps: EngineDeps) {
         return null;
       }
       c.pending = null;
+      if (p.tool.working) ctx.say?.(p.tool.working);
       const result = await execute(p.tool, p.args, ctx);
       remember(c, "(confirmed)", result);
       return result;
@@ -126,6 +128,7 @@ export function createEngine(deps: EngineDeps) {
     if (saidPassphrase(short, deps.phrase())) {
       c.failures = 0;
       c.pending = null;
+      if (p.tool.working) ctx.say?.(p.tool.working);
       const result = await execute(p.tool, p.args, ctx);
       remember(c, "(gave the passphrase)", result);
       return result;
@@ -143,8 +146,8 @@ export function createEngine(deps: EngineDeps) {
   }
 
   /** One owner message in, the words to say or send out. `onWorking` is called once if tools are about to take a moment. */
-  async function respond(c: Conversation, text: string, channel: Channel, onWorking?: () => void, extra?: string): Promise<string> {
-    const ctx: ToolContext = { now: now(), channel, callId: c.callId };
+  async function respond(c: Conversation, text: string, channel: Channel, onProgress?: (text: string) => void, extra?: string): Promise<string> {
+    const ctx: ToolContext = { now: now(), channel, callId: c.callId, say: onProgress };
     c.touched = now().getTime();
 
     const direct = await answerPending(c, text, ctx);
@@ -152,7 +155,7 @@ export function createEngine(deps: EngineDeps) {
 
     const messages: ChatMessage[] = [{ role: "system", content: deps.systemPrompt(channel, ctx.now, extra) }, ...c.history, { role: "user", content: text }];
     const turnStart = messages.length - 1; // the owner's message
-    let announced = false;
+    const alreadySaid = new Set<string>();
     for (let step = 0; step < MAX_STEPS; step++) {
       const turn = await deps.gateway(messages, specs);
       if (turn.toolCalls.length === 0) {
@@ -160,10 +163,11 @@ export function createEngine(deps: EngineDeps) {
         rememberTurn(c, [...messages.slice(turnStart), { role: "assistant", content: said }]);
         return said;
       }
-      if (!announced) {
-        announced = true;
-        onWorking?.();
-      }
+      // Say what is being done, once per kind of step, before the tools run (a call is never silent while they work).
+      const notes = [...new Set(turn.toolCalls.map((tc) => byName.get(tc.name)).filter((t): t is AgentTool => Boolean(t && t.gate === "free" && t.working)).map((t) => t.working!))];
+      const fresh = notes.filter((n) => !alreadySaid.has(n));
+      fresh.forEach((n) => alreadySaid.add(n));
+      if (fresh.length) onProgress?.(fresh.join(" "));
       messages.push({ role: "assistant", content: turn.content, tool_calls: turn.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: t.raw } })) });
       for (const call of turn.toolCalls) {
         const tool = byName.get(call.name);

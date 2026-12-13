@@ -14,6 +14,14 @@ export function createLocationTables(db: Database.Database): void {
       driving INTEGER NOT NULL,
       since   TEXT NOT NULL
     );
+    -- Where each phone last said it was (from the "send my location" Shortcut). Only the latest, never a history.
+    CREATE TABLE IF NOT EXISTS person_position (
+      person   TEXT PRIMARY KEY,
+      lat      REAL NOT NULL,
+      lng      REAL NOT NULL,
+      accuracy REAL,
+      at       TEXT NOT NULL
+    );
     -- Every enter/leave a phone reported, as it came in.
     CREATE TABLE IF NOT EXISTS location_events (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,

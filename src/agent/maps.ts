@@ -9,6 +9,24 @@ export interface RouteInfo {
   /** What Google matched each end to (so the owner can hear if it picked the wrong place). */
   from?: string;
   to?: string;
+  /** Estimated tolls in AUD for this drive (0 = none), when Google has an estimate. */
+  toll?: number;
+  /** If the toll roads would be quicker: what they would save, cost, and the hourly rate that works out to. */
+  tollAlt?: TollAlt;
+}
+export interface TollAlt {
+  minutesSaved: number;
+  toll: number;
+  /** Dollars per hour of time saved. */
+  perHour: number;
+}
+
+/** The toll roads' offer: only when they are really quicker (over a minute) and cost something. */
+function tollOffer(free: { seconds: number }, paid: { seconds: number; info: { toll?: number } }): TollAlt | undefined {
+  const saved = free.seconds - paid.seconds;
+  const toll = paid.info.toll ?? 0;
+  if (saved < 60 || toll <= 0) return undefined;
+  return { minutesSaved: Math.round(saved / 60), toll, perHour: Math.round((toll / (saved / 3600)) * 100) / 100 };
 }
 export interface OnTheWay {
   name: string;
@@ -65,6 +83,12 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
     l.latitude >= SYDNEY_BOUNDS.low.latitude && l.latitude <= SYDNEY_BOUNDS.high.latitude && l.longitude >= SYDNEY_BOUNDS.low.longitude && l.longitude <= SYDNEY_BOUNDS.high.longitude;
   async function inSydney(text: string): Promise<{ lat: number; lng: number; label: string }> {
     const key = text.toLowerCase().trim();
+    const coords = /^(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)$/.exec(key);
+    if (coords) {
+      const where = { lat: Number(coords[1]), lng: Number(coords[2]), label: "your location" };
+      if (!inBox({ latitude: where.lat, longitude: where.lng })) throw new Error("your location isn't in the Sydney area");
+      return where;
+    }
     const hit = found.get(key);
     if (hit && Date.now() - hit.at < 3_600_000) return hit.where;
     // A bias (not a restriction) finds street addresses properly; then only a result inside the box is accepted.
@@ -77,7 +101,7 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
     return where;
   }
 
-  async function drive(from: string, to: string, via?: { lat: number; lng: number }, polyline = false, when?: { departAt?: Date; model?: "BEST_GUESS" | "PESSIMISTIC" | "OPTIMISTIC" }) {
+  async function drive(from: string, to: string, via?: { lat: number; lng: number }, polyline = false, when?: { departAt?: Date; model?: "BEST_GUESS" | "PESSIMISTIC" | "OPTIMISTIC"; withTolls?: boolean }) {
     // Traffic for a time in the future is predicted by Google from past traffic; a time that has passed means "now".
     const depart = when?.departAt && when.departAt.getTime() > Date.now() + 20_000 ? when.departAt : null;
     const [start, end] = await Promise.all([inSydney(from), inSydney(to)]);
@@ -88,22 +112,41 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
         destination: waypoint(end),
         ...(via ? { intermediates: [waypoint(via)] } : {}),
         travelMode: "DRIVE",
+        extraComputations: ["TOLLS"],
+        // Toll roads are avoided unless the caller asks for them (the owner usually goes without).
+        ...(when?.withTolls ? {} : { routeModifiers: { avoidTolls: true } }),
         // A traffic model (how pessimistic to be about a future time) is only accepted with the "optimal" preference.
         routingPreference: depart ? "TRAFFIC_AWARE_OPTIMAL" : "TRAFFIC_AWARE",
         ...(depart ? { departureTime: depart.toISOString(), trafficModel: when?.model ?? "BEST_GUESS" } : {}),
       },
-      `routes.duration,routes.distanceMeters${polyline ? ",routes.polyline.encodedPolyline" : ""}`,
+      `routes.duration,routes.distanceMeters,routes.travelAdvisory.tollInfo${polyline ? ",routes.polyline.encodedPolyline" : ""}`,
     );
-    const r = (data.routes as { duration?: string; distanceMeters?: number; polyline?: { encodedPolyline?: string } }[] | undefined)?.[0];
+    const r = (data.routes as { duration?: string; distanceMeters?: number; polyline?: { encodedPolyline?: string }; travelAdvisory?: { tollInfo?: { estimatedPrice?: { currencyCode?: string; units?: string; nanos?: number }[] } } }[] | undefined)?.[0];
+    const price = r?.travelAdvisory?.tollInfo?.estimatedPrice?.find((p) => p.currencyCode === "AUD");
+    const toll = price ? Math.round((Number(price.units ?? 0) + (price.nanos ?? 0) / 1e9) * 100) / 100 : 0;
     const secs = seconds(r?.duration);
     if (!r || secs === null) throw new Error("no route found");
-    return { info: { minutes: Math.round(secs / 60), km: Math.round(((r.distanceMeters ?? 0) / 1000) * 10) / 10, from: start.label, to: end.label } as RouteInfo, seconds: secs, meters: r.distanceMeters ?? 0, polyline: r.polyline?.encodedPolyline };
+    return { info: { minutes: Math.round(secs / 60), km: Math.round(((r.distanceMeters ?? 0) / 1000) * 10) / 10, from: start.label, to: end.label, toll } as RouteInfo, seconds: secs, meters: r.distanceMeters ?? 0, polyline: r.polyline?.encodedPolyline };
   }
 
   return {
-    /** The drive now, or as predicted for leaving at `departAt` (a future moment). */
-    async route(from: string, to: string, departAt?: Date): Promise<RouteInfo> {
-      return (await drive(from, to, undefined, false, { departAt })).info;
+    /** What is near a point: the closest named place and its address, so "you're near X" can be said. */
+    async whereIs(lat: number, lng: number): Promise<string> {
+      const data = await post(
+        "https://places.googleapis.com/v1/places:searchNearby",
+        { maxResultCount: 1, rankPreference: "DISTANCE", locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: 300 } } },
+        "places.displayName,places.formattedAddress",
+      ).catch(() => ({}) as Record<string, unknown>);
+      const p = (data.places as { displayName?: { text?: string }; formattedAddress?: string }[] | undefined)?.[0];
+      return p ? [p.displayName?.text, p.formattedAddress].filter(Boolean).join(", ").replace(/, Australia$/, "") : "";
+    },
+
+    /** The drive now, or as predicted for leaving at `departAt`. Toll-free unless `withTolls`; with `tollAlt` when the tolls would be quicker. */
+    async route(from: string, to: string, departAt?: Date, withTolls = false): Promise<RouteInfo> {
+      if (withTolls) return (await drive(from, to, undefined, false, { departAt, withTolls: true })).info;
+      const [free, paid] = await Promise.all([drive(from, to, undefined, false, { departAt }), drive(from, to, undefined, false, { departAt, withTolls: true }).catch(() => null)]);
+      const tollAlt = paid ? tollOffer(free, paid) : undefined;
+      return { ...free.info, ...(tollAlt ? { tollAlt } : {}) };
     },
 
     /**
@@ -111,19 +154,23 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
      * this does not just subtract today's drive time: it guesses a time, asks Google how long the drive will take then, and
      * adjusts until the leave time and the drive time agree. Also gives the longer time to allow if traffic is bad.
      */
-    async leaveBy(from: string, to: string, arriveAt: Date, now: Date = new Date()): Promise<{ leaveAt: Date; minutes: number; km: number; busyLeaveAt: Date; busyMinutes: number; leaveNow: boolean }> {
-      let secs = (await drive(from, to)).seconds;
+    async leaveBy(from: string, to: string, arriveAt: Date, now: Date = new Date(), opts: { via?: string; withTolls?: boolean } = {}): Promise<{ leaveAt: Date; minutes: number; km: number; busyLeaveAt: Date; busyMinutes: number; leaveNow: boolean; tollAlt?: TollAlt; toll: number }> {
+      const stop = opts.via ? await inSydney(opts.via) : undefined;
+      const go = (extra: { departAt?: Date; model?: "PESSIMISTIC" } = {}) => drive(from, to, stop, false, { ...extra, withTolls: opts.withTolls });
+      const secs = (await go()).seconds;
       let leave = new Date(arriveAt.getTime() - secs * 1000);
-      let last = { seconds: secs, meters: 0 };
+      let last = { seconds: secs, meters: 0, toll: 0 };
       for (let i = 0; i < 4; i++) {
-        const r = await drive(from, to, undefined, false, { departAt: leave });
-        last = { seconds: r.seconds, meters: r.meters };
+        const r = await go({ departAt: leave });
+        last = { seconds: r.seconds, meters: r.meters, toll: r.info.toll ?? 0 };
         const next = new Date(arriveAt.getTime() - r.seconds * 1000);
         const settled = Math.abs(next.getTime() - leave.getTime()) < 60_000;
         leave = next;
         if (settled) break;
       }
-      const busy = await drive(from, to, undefined, false, { departAt: new Date(arriveAt.getTime() - last.seconds * 1000 * 1.0), model: "PESSIMISTIC" });
+      const busy = await go({ departAt: leave, model: "PESSIMISTIC" });
+      // What the toll roads would do for the same trip at that time.
+      const paid = opts.withTolls ? null : await drive(from, to, stop, false, { departAt: leave, withTolls: true }).catch(() => null);
       return {
         leaveAt: leave,
         minutes: Math.round(last.seconds / 60),
@@ -131,22 +178,26 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
         busyLeaveAt: new Date(arriveAt.getTime() - busy.seconds * 1000),
         busyMinutes: Math.round(busy.seconds / 60),
         leaveNow: leave.getTime() <= now.getTime(),
+        toll: last.toll,
+        ...(paid && tollOffer(last, paid) ? { tollAlt: tollOffer(last, paid) } : {}),
       };
     },
 
     /** Places of one kind along the drive from `from` to `to`, each with the extra time and distance to stop there, least detour first. */
-    async onTheWay(from: string, to: string, kind: string, extra?: string, departAt?: Date): Promise<{ direct: RouteInfo; places: OnTheWay[] }> {
+    async onTheWay(from: string, to: string, kind: string, extra?: string, departAt?: Date, stage?: (s: "searching" | "detours") => void): Promise<{ direct: RouteInfo; places: OnTheWay[] }> {
       const k = KINDS[kind];
       if (!k) throw new Error(`kind must be one of ${MAP_KINDS.join(", ")}`);
       if (kind === "other" && !extra) throw new Error("kind 'other' needs a name to look for");
       const direct = await drive(from, to, undefined, true, { departAt });
       if (!direct.polyline) throw new Error("no route shape");
+      stage?.("searching");
       const found = await post(
         "https://places.googleapis.com/v1/places:searchText",
         { textQuery: [extra, k.query].filter(Boolean).join(" ") || kind, ...(k.type ? { includedType: k.type, strictTypeFiltering: true } : {}), searchAlongRouteParameters: { polyline: { encodedPolyline: direct.polyline } } },
         "places.displayName,places.formattedAddress,places.location",
       );
       const candidates = ((found.places as { displayName?: { text?: string }; formattedAddress?: string; location?: { latitude: number; longitude: number } }[] | undefined) ?? []).slice(0, 8);
+      stage?.("detours");
       const withDetour = await Promise.all(
         candidates.map(async (p) => {
           if (!p.location) return null;

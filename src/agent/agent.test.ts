@@ -7,7 +7,8 @@ import { createChatWindow, networkOf, type WindowReader } from "../chats/window"
 import { Conversation, createEngine } from "./engine";
 import { createGateway, type ChatMessage, type Gateway, type ModelTurn } from "./gateway";
 import { createMaps } from "./maps";
-import { resolvePlace } from "./tools";
+import { resolvePlace, tollNote } from "./tools";
+import { applyPosition, parsePosition } from "../location/store";
 import { lookslikeAttempt, saidPassphrase } from "./passphrase";
 import { chatLines } from "./tools";
 import type { AgentTool } from "./types";
@@ -171,6 +172,24 @@ describe("assistant engine", () => {
     assert.ok(second.some((m) => m.role === "assistant" && "tool_calls" in m && m.tool_calls?.length), "and the call that made it");
   });
 
+  it("says what it is doing while tools run, and what a confirmed action is doing", async () => {
+    const said: string[] = [];
+    const { gateway } = turns(call("look"), say("It is red."));
+    const engine = createEngine({
+      gateway,
+      tools: [
+        { name: "look", description: "", schema: z.object({}), gate: "free", working: "Looking now.", run: async (_a, ctx) => (ctx.say?.("Halfway there."), "red") },
+        { name: "lights", description: "", schema: z.object({}), gate: "confirm", working: "Doing that now.", describe: () => "do lights", run: async () => "on" },
+      ],
+      systemPrompt: () => "S",
+      phrase: () => PHRASE,
+      confirmWith: () => "yes",
+    });
+    const conv = new Conversation();
+    await engine.respond(conv, "x", "voice", (t) => said.push(t));
+    assert.deepEqual(said, ["Looking now.", "Halfway there."]);
+  });
+
   it("stops a runaway loop", async () => {
     const s = setup(Array.from({ length: 12 }, () => call("look")));
     assert.match(await s.engine.respond(s.conv, "loop", "telegram"), /too many steps/);
@@ -319,5 +338,61 @@ describe("places stay in Sydney", () => {
     await maps.route("Castle Hill", "Blacktown Station");
     assert.equal((asked[0] as { rectangle: { low: { latitude: number } } }).rectangle.low.latitude, -34.4);
     await assert.rejects(maps.route("Castle Hill", "Brisbane Station"), /isn't in the Sydney area/);
+  });
+});
+
+describe("where the phone is", () => {
+  it("reads a position, and nothing odd", () => {
+    assert.deepEqual(parsePosition({ kind: "position", lat: -33.73, lng: "151.0", accuracy: 12.4 }), { lat: -33.73, lng: 151, accuracy: 12 });
+    assert.equal(parsePosition({ kind: "position", lat: 0, lng: 0 }), null, "0,0 is a phone with no fix");
+    assert.equal(parsePosition({ kind: "position", lat: 200, lng: 10 }), null);
+    assert.equal(parsePosition({ kind: "position", lat: "x", lng: 10 }), null);
+    assert.equal(parsePosition({ kind: "location", lat: 1, lng: 1 }), null);
+  });
+  it("'here' is the last position if it is fresh, and says why not if it isn't", () => {
+    const db = new Database(":memory:");
+    createAllTables(db);
+    const deps = { db, profileLine: () => undefined };
+    const now = new Date("2026-12-14T02:00:00Z");
+    assert.throws(() => resolvePlace(deps, "here", now), /don't have your location/);
+    applyPosition(db, "me", { lat: -33.73, lng: 151.0, accuracy: 10 }, new Date("2026-12-14T01:50:00Z"));
+    assert.equal(resolvePlace(deps, "My location", now), "-33.73,151");
+    assert.throws(() => resolvePlace(deps, "here", new Date("2026-12-14T03:00:00Z")), /70 minutes old/);
+  });
+  it("coordinates work as a place, but only inside Sydney", async () => {
+    const maps = createMaps({ apiKey: "k", fetchFn: (async () => new Response(JSON.stringify({ routes: [{ duration: "600s", distanceMeters: 5000 }] }))) as typeof fetch });
+    assert.equal((await maps.route("-33.73,151.0", "-33.8,151.1")).minutes, 10);
+    await assert.rejects(maps.route("-27.4,153.0", "-33.8,151.1"), /isn't in the Sydney area/);
+  });
+});
+
+describe("tolls", () => {
+  const tollMaps = () =>
+    createMaps({
+      apiKey: "k",
+      fetchFn: (async (url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        if (url.includes("places")) return new Response(JSON.stringify({ places: [{ location: { latitude: -33.8, longitude: 151 } }] }));
+        const free = Boolean(body.routeModifiers?.avoidTolls);
+        return new Response(JSON.stringify({ routes: [{ duration: free ? "3300s" : "2400s", distanceMeters: 46000, travelAdvisory: free ? {} : { tollInfo: { estimatedPrice: [{ currencyCode: "AUD", units: "11", nanos: 320000000 }] } } }] }));
+      }) as typeof fetch,
+    });
+  it("goes without tolls by default, and says what the tolls would save and cost per hour", async () => {
+    const r = await tollMaps().route("A", "B");
+    assert.equal(r.minutes, 55);
+    assert.deepEqual(r.tollAlt, { minutesSaved: 15, toll: 11.32, perHour: 45.28 });
+    assert.match(tollNote(r.tollAlt), /save 15 minutes, costing \$11\.32\. That is an hourly rate of \$45\.28 an hour/);
+    const withTolls = await tollMaps().route("A", "B", undefined, true);
+    assert.equal(withTolls.minutes, 40);
+    assert.equal(withTolls.toll, 11.32);
+    assert.equal(withTolls.tollAlt, undefined);
+  });
+  it("says nothing about tolls that would not help", () => {
+    assert.equal(tollNote(undefined), "");
+  });
+  it("plans the leave time toll-free and offers the toll route for the same trip", async () => {
+    const r = await tollMaps().leaveBy("A", "B", new Date(Date.now() + 5 * 3_600_000), new Date());
+    assert.equal(r.minutes, 55);
+    assert.equal(r.tollAlt?.minutesSaved, 15);
   });
 });

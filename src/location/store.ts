@@ -70,3 +70,24 @@ export function applyDriving(db: Database.Database, person: PersonKey, driving: 
   if (current?.driving === driving) return;
   db.prepare(`INSERT INTO person_driving (person, driving, since) VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE SET driving = excluded.driving, since = excluded.since`).run(person, driving ? 1 : 0, now.toISOString());
 }
+
+/** Reads {"kind": "position", "lat": -33.7, "lng": 150.9, "accuracy": 12}. null if it is anything else. */
+export function parsePosition(body: unknown): { lat: number; lng: number; accuracy: number | null } | null {
+  if (typeof body !== "object" || body === null) return null;
+  const b = body as Record<string, unknown>;
+  if (String(b.kind ?? "").trim().toLowerCase() !== "position") return null;
+  const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
+  const lat = num(b.lat);
+  const lng = num(b.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+  const acc = num(b.accuracy);
+  return { lat, lng, accuracy: Number.isFinite(acc) && acc >= 0 ? Math.round(acc) : null };
+}
+
+export function currentPosition(db: Database.Database, person: PersonKey): { lat: number; lng: number; accuracy: number | null; at: string } | null {
+  return (db.prepare(`SELECT lat, lng, accuracy, at FROM person_position WHERE person = ?`).get(person) as { lat: number; lng: number; accuracy: number | null; at: string } | undefined) ?? null;
+}
+
+export function applyPosition(db: Database.Database, person: PersonKey, p: { lat: number; lng: number; accuracy: number | null }, now: Date): void {
+  db.prepare(`INSERT INTO person_position (person, lat, lng, accuracy, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(person) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, accuracy = excluded.accuracy, at = excluded.at`).run(person, p.lat, p.lng, p.accuracy, now.toISOString());
+}

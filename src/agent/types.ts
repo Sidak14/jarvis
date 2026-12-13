@@ -17,6 +17,8 @@ export interface AgentTool {
   describe?: (args: never) => string;
   /** Runs the tool. Returns text for the model (and, through it, for the owner). Throws only for real faults. */
   run: (args: never, ctx: ToolContext) => Promise<string>;
+  /** What to say out loud when the tool starts ("Checking the drive time."), so a call is never silent. Optional. */
+  working?: string;
 }
 
 export interface ToolContext {
@@ -24,6 +26,11 @@ export interface ToolContext {
   channel: "telegram" | "voice";
   /** The phone call this is part of (voice only). */
   callId?: string;
+  /** Say something now, before the tool has finished (a progress note). Only used on calls. */
+  say?: (text: string) => void;
 }
 
 export type Channel = ToolContext["channel"];
+
+/** An error whose message is safe and useful to give the model as the tool result (instead of a bare "that didn't work"). */
+export class ToolNote extends Error {}

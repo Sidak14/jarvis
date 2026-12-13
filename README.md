@@ -117,6 +117,9 @@ sets it to Home, Work or Gym, and leaving it sets "Other" (only if you were stil
 "leave work" after "enter gym" changes nothing). Every report is also kept in `location_events`.
 `{"kind": "driving", "event": "start|stop"}` to the same URL records whether the phone is connected to CarPlay
 (`person_driving`; a Shortcuts automation "CarPlay: When connects / disconnects"; this works even when the iPhone's Driving Focus doesn't turn on).
+`{"kind": "position", "lat": -33.7, "lng": 150.9, "accuracy": 12}` stores where the phone is now (`person_position`: only the latest, never a
+trail; coordinates are not logged). It comes from a Siri shortcut ("Hey Siri, send my location"), so the assistant can use "here" in its
+map questions and `my_location`; it is only as fresh as the last send (older than 30 minutes is treated as unknown).
 Anything that is not one of these gets a 400. Code: `src/location/`.
 
 ## Expenses from invoice emails (Gmail)

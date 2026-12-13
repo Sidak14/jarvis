@@ -59,9 +59,9 @@ const conversations = new Map<string, Conversation>();
 const FORGET_MS = 6 * 3_600_000;
 
 /** What the assistant says back to `text`. `key` is the conversation: "telegram", or a phone call's id. null if the assistant is off. */
-export const assistant: { reply(key: string, channel: Channel, text: string, onWorking?: () => void, extra?: string): Promise<string> } | null = engine
+export const assistant: { reply(key: string, channel: Channel, text: string, onProgress?: (text: string) => void, extra?: string): Promise<string> } | null = engine
   ? {
-      async reply(key, channel, text, onWorking, extra) {
+      async reply(key, channel, text, onProgress, extra) {
         const now = Date.now();
         for (const [k, c] of conversations) if (now - c.touched > FORGET_MS) conversations.delete(k);
         let c = conversations.get(key);
@@ -71,7 +71,7 @@ export const assistant: { reply(key: string, channel: Channel, text: string, onW
           conversations.set(key, c);
         }
         try {
-          return await engine.respond(c, text, channel, onWorking, extra);
+          return await engine.respond(c, text, channel, onProgress, extra);
         } catch (err) {
           console.error(`[assistant] failed: ${(err as Error).message}`);
           if (err instanceof AiCapError) return "I've reached my AI usage limit for now, so I can't think any more until it resets.";

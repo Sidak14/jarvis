@@ -323,7 +323,8 @@ export const homeRoutes = createHomeApp({
   people: () =>
     PEOPLE.map(({ key, name }) => {
       const now = currentLocation(db, key);
-      return { name, where: now ? (now.place === "Other" ? "Out" : now.place) : null };
+      // Away from home, work and the gym: for me that means driving (my phone only reports those three places); for the others, just "Out".
+      return { name, where: now ? (now.place === "Other" ? (key === "me" ? "Driving" : "Out") : now.place) : null };
     }),
   async week() {
     if (weekCache && Date.now() - weekCache.at < WEEK_CACHE_MS) return weekCache.days;
