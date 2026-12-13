@@ -8,6 +8,12 @@ export function createLocationTables(db: Database.Database): void {
       place      TEXT NOT NULL,
       since      TEXT NOT NULL
     );
+    -- Is each person driving (their phone connected to CarPlay)? One row per person.
+    CREATE TABLE IF NOT EXISTS person_driving (
+      person  TEXT PRIMARY KEY,
+      driving INTEGER NOT NULL,
+      since   TEXT NOT NULL
+    );
     -- Every enter/leave a phone reported, as it came in.
     CREATE TABLE IF NOT EXISTS location_events (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,

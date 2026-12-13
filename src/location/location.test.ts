@@ -165,3 +165,22 @@ describe("leaving home closes a garage that was just opened", () => {
     assert.equal(left, 1);
   });
 });
+
+import { parseDriving, applyDriving, currentDriving } from "./store";
+import { createLocationTables as mk } from "./schema";
+describe("driving (CarPlay)", () => {
+  it("reads start and stop, nothing else", () => {
+    assert.deepEqual(parseDriving({ kind: "driving", event: "start" }), { driving: true });
+    assert.deepEqual(parseDriving({ kind: "driving", event: "STOP" }), { driving: false });
+    assert.equal(parseDriving({ kind: "driving", event: "go" }), null);
+    assert.equal(parseDriving({ kind: "location", event: "start" }), null);
+  });
+  it("keeps the time of the first start", () => {
+    const db = new Database(":memory:"); mk(db);
+    applyDriving(db, "me", true, new Date("2026-12-14T01:00:00Z"));
+    applyDriving(db, "me", true, new Date("2026-12-14T01:05:00Z"));
+    assert.deepEqual(currentDriving(db, "me"), { driving: true, since: "2026-12-14T01:00:00.000Z" });
+    applyDriving(db, "me", false, new Date("2026-12-14T01:30:00Z"));
+    assert.equal(currentDriving(db, "me")?.driving, false);
+  });
+});

@@ -48,3 +48,25 @@ export function applyLocation(db: Database.Database, person: PersonKey, report: 
   }
   return next;
 }
+
+/** Reads {"kind": "driving", "event": "start|stop"} (CarPlay connected / disconnected). null if it is anything else. */
+export function parseDriving(body: unknown): { driving: boolean } | null {
+  if (typeof body !== "object" || body === null) return null;
+  const b = body as Record<string, unknown>;
+  if (String(b.kind ?? "").trim().toLowerCase() !== "driving") return null;
+  const event = String(b.event ?? "").trim().toLowerCase();
+  if (event !== "start" && event !== "stop") return null;
+  return { driving: event === "start" };
+}
+
+export function currentDriving(db: Database.Database, person: PersonKey): { driving: boolean; since: string } | null {
+  const row = db.prepare(`SELECT driving, since FROM person_driving WHERE person = ?`).get(person) as { driving: number; since: string } | undefined;
+  return row ? { driving: row.driving === 1, since: row.since } : null;
+}
+
+/** Records that the phone connected to / left the car. The time only changes when the state does (a repeated "start" keeps the first). */
+export function applyDriving(db: Database.Database, person: PersonKey, driving: boolean, now: Date): void {
+  const current = currentDriving(db, person);
+  if (current?.driving === driving) return;
+  db.prepare(`INSERT INTO person_driving (person, driving, since) VALUES (?, ?, ?) ON CONFLICT(person) DO UPDATE SET driving = excluded.driving, since = excluded.since`).run(person, driving ? 1 : 0, now.toISOString());
+}

@@ -115,7 +115,9 @@ writes a row to a Google Sheet. The goal is never losing an expense, and making 
 automations (Arrive / Leave) per place. The current place of each person is stored in `person_location`: entering a place
 sets it to Home, Work or Gym, and leaving it sets "Other" (only if you were still there, so a late
 "leave work" after "enter gym" changes nothing). Every report is also kept in `location_events`.
-Anything that is not that dictionary gets a 400. Code: `src/location/`.
+`{"kind": "driving", "event": "start|stop"}` to the same URL records whether the phone is connected to CarPlay
+(`person_driving`; a Shortcuts automation "CarPlay: When connects / disconnects"; this works even when the iPhone's Driving Focus doesn't turn on).
+Anything that is not one of these gets a 400. Code: `src/location/`.
 
 ## Expenses from invoice emails (Gmail)
 
