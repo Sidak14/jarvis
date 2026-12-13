@@ -162,6 +162,15 @@ describe("assistant engine", () => {
     assert.deepEqual(ran, []);
   });
 
+  it("remembers what the tools returned, so a follow-up can use it", async () => {
+    const s = setup([call("look"), say("It is red."), say("The other one is blue.")]);
+    await s.engine.respond(s.conv, "what colour?", "telegram");
+    await s.engine.respond(s.conv, "any others?", "telegram");
+    const second = s.seen[2];
+    assert.ok(second.some((m) => m.role === "tool" && m.content === "it is red"), "the earlier tool result is in front of the model");
+    assert.ok(second.some((m) => m.role === "assistant" && "tool_calls" in m && m.tool_calls?.length), "and the call that made it");
+  });
+
   it("stops a runaway loop", async () => {
     const s = setup(Array.from({ length: 12 }, () => call("look")));
     assert.match(await s.engine.respond(s.conv, "loop", "telegram"), /too many steps/);
@@ -245,13 +254,14 @@ describe("maps", () => {
       fetchFn: (async (url: string, init: RequestInit) => {
         const body = JSON.parse(String(init.body));
         calls.push(url.includes("places") ? `places:${body.includedType}` : body.intermediates ? "via" : "direct");
+        if (body.locationBias) return new Response(JSON.stringify({ places: [{ location: { latitude: -33.8, longitude: 151 } }] }));
         if (url.includes("places")) return new Response(JSON.stringify({ places: [{ displayName: { text: "Far" }, location: { latitude: 1, longitude: 1 } }, { displayName: { text: "Near" }, location: { latitude: 2, longitude: 2 } }] }));
         if (body.intermediates) return new Response(JSON.stringify(route(body.intermediates[0].location.latLng.latitude === 1 ? 1500 : 1000, body.intermediates[0].location.latLng.latitude === 1 ? 15000 : 10500)));
         return new Response(JSON.stringify(route(900, 10000)));
       }) as typeof fetch,
     });
     const r = await maps.onTheWay("A", "B", "metro");
-    assert.deepEqual(r.direct, { minutes: 15, km: 10 });
+    assert.deepEqual([r.direct.minutes, r.direct.km], [15, 10]);
     assert.deepEqual(r.places.map((p) => [p.name, p.extraMinutes, p.extraKm]), [["Near", 2, 0.5], ["Far", 10, 5]]);
     assert.ok(calls.includes("places:subway_station"), "metro means a subway_station, strictly");
   });
@@ -268,6 +278,7 @@ describe("when to leave", () => {
       apiKey: "k",
       fetchFn: (async (_u: string, init: RequestInit) => {
         const body = JSON.parse(String(init.body));
+        if (body.locationBias) return new Response(JSON.stringify({ places: [{ location: { latitude: -33.8, longitude: 151 } }] }));
         const secs = !body.departureTime ? 2400 : body.trafficModel === "PESSIMISTIC" ? 4200 : 3300;
         return new Response(JSON.stringify({ routes: [{ duration: `${secs}s`, distanceMeters: 27000 }] }));
       }) as typeof fetch,
@@ -287,5 +298,26 @@ describe("when to leave", () => {
     assert.equal(resolvePlace(deps, "my work"), "265 Riley Street, Surry Hills NSW");
     assert.match(resolvePlace(deps, "Rijul's house"), /John Campbell parade/);
     assert.equal(resolvePlace(deps, "Blacktown Station"), "Blacktown Station");
+  });
+});
+
+describe("places stay in Sydney", () => {
+  it("looks every place up inside the Sydney box, and refuses one that isn't there", async () => {
+    const asked: unknown[] = [];
+    const maps = createMaps({
+      apiKey: "k",
+      fetchFn: (async (url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        if (url.includes("places")) {
+          asked.push(body.locationBias);
+          return new Response(JSON.stringify({ places: [body.textQuery === "Brisbane Station" ? { location: { latitude: -27.4, longitude: 153 } } : { location: { latitude: -33.7, longitude: 150.9 } }] }));
+        }
+        assert.ok(body.origin.location && body.destination.location, "routes get coordinates found inside Sydney, not the raw words");
+        return new Response(JSON.stringify({ routes: [{ duration: "600s", distanceMeters: 5000 }] }));
+      }) as typeof fetch,
+    });
+    await maps.route("Castle Hill", "Blacktown Station");
+    assert.equal((asked[0] as { rectangle: { low: { latitude: number } } }).rectangle.low.latitude, -34.4);
+    await assert.rejects(maps.route("Castle Hill", "Brisbane Station"), /isn't in the Sydney area/);
   });
 });

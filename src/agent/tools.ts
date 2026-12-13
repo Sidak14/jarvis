@@ -233,7 +233,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
           const r = await maps.route(from, to, at).catch((err) => noRoute(err, from, to));
           if (typeof r === "string") return r;
           const future = at && at.getTime() > ctx.now.getTime() + 20_000;
-          return `Driving from ${clean(from, 60)} to ${clean(to, 60)}${future ? `, leaving ${spoken(at)}` : " right now"}: ${r.minutes} minutes, ${r.km} km, ${future ? "with the traffic Google expects then" : "with current traffic"}.`;
+          return `Driving from ${clean(r.from ?? from, 90)} to ${clean(r.to ?? to, 90)}${future ? `, leaving ${spoken(at)}` : " right now"}: ${r.minutes} minutes, ${r.km} km, ${future ? "with the traffic Google expects then" : "with current traffic"}.`;
         },
       },
       {
@@ -255,7 +255,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
       },
       {
         name: "on_the_way",
-        description: `Places of one kind along the drive from one place to another, each with the extra minutes and kilometres the stop would add (the detour). kind is one of: ${MAP_KINDS.join(", ")}. 'metro' means a Sydney Metro station. Use it for 'is there a metro station on the way, and how much of a detour?'.`,
+        description: `Places of one kind along the drive from one place to another, each with the extra minutes and kilometres the stop would add (the detour). kind is one of: ${MAP_KINDS.join(", ")}. 'metro' means a Sydney Metro station; use 'other' with name_contains for a particular shop or brand (Baskin Robbins, Bunnings). Use it for 'is there a metro station on the way, and how much of a detour?' and for follow-ups like 'any others?' or 'what about a petrol station?': reuse the same from and to as before.`,
         schema: z.object({ from: place, to: place, kind: z.enum(MAP_KINDS as [string, ...string[]]), name_contains: z.string().max(40).optional(), depart_at: when.optional() }),
         gate: "free",
         run: async (a) => {

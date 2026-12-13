@@ -16,7 +16,19 @@
   "transcriber": {
     "provider": "deepgram",
     "model": "nova-3",
-    "language": "en-AU"
+    "language": "en-AU",
+    "keyterm": [
+      "Castle Hill",
+      "Blacktown",
+      "Tallawong",
+      "Surry Hills",
+      "Hausfield",
+      "Bella Vista",
+      "Norwest",
+      "Kellyville",
+      "Baskin Robbins",
+      "Jarvis"
+    ]
   },
   "maxDurationSeconds": 300,
   "silenceTimeoutSeconds": 30,

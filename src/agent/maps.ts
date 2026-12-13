@@ -6,6 +6,9 @@ type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 export interface RouteInfo {
   minutes: number;
   km: number;
+  /** What Google matched each end to (so the owner can hear if it picked the wrong place). */
+  from?: string;
+  to?: string;
 }
 export interface OnTheWay {
   name: string;
@@ -27,8 +30,18 @@ export const KINDS: Record<string, { type: string; query: string }> = {
   chemist: { type: "pharmacy", query: "pharmacy" },
   atm: { type: "atm", query: "atm" },
   toilet: { type: "public_bathroom", query: "public toilet" },
+  icecream: { type: "ice_cream_shop", query: "ice cream" },
+  // Anything else by name (Baskin Robbins, Bunnings, a particular cafe): no type filter, the name is the search.
+  other: { type: "", query: "" },
 };
 export const MAP_KINDS = Object.keys(KINDS);
+
+/**
+ * Every place the owner names is looked up with a preference for this box and must END UP inside it, so "Castle Hill" is the one in
+ * Sydney and a place in Queensland is refused. It covers Greater Sydney (Hawkesbury and Penrith in the north-west, the Blue Mountains foothills, Sutherland and the
+ * Royal National Park in the south) plus about 20 km all round. A place outside it is not found, and the assistant says so.
+ */
+export const SYDNEY_BOUNDS = { low: { latitude: -34.4, longitude: 150.3 }, high: { latitude: -33.2, longitude: 151.6 } };
 
 const seconds = (d: unknown) => (typeof d === "string" && /^\d+(\.\d+)?s$/.test(d) ? Number.parseFloat(d) : null);
 
@@ -46,14 +59,33 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
   }
   const waypoint = (w: string | { lat: number; lng: number }) => (typeof w === "string" ? { address: w } : { location: { latLng: { latitude: w.lat, longitude: w.lng } } });
 
+  /** A place name or address -> coordinates inside the Sydney box. Remembered for an hour (saved places do not move). */
+  const found = new Map<string, { at: number; where: { lat: number; lng: number; label: string } }>();
+  const inBox = (l: { latitude: number; longitude: number }) =>
+    l.latitude >= SYDNEY_BOUNDS.low.latitude && l.latitude <= SYDNEY_BOUNDS.high.latitude && l.longitude >= SYDNEY_BOUNDS.low.longitude && l.longitude <= SYDNEY_BOUNDS.high.longitude;
+  async function inSydney(text: string): Promise<{ lat: number; lng: number; label: string }> {
+    const key = text.toLowerCase().trim();
+    const hit = found.get(key);
+    if (hit && Date.now() - hit.at < 3_600_000) return hit.where;
+    // A bias (not a restriction) finds street addresses properly; then only a result inside the box is accepted.
+    const data = await post("https://places.googleapis.com/v1/places:searchText", { textQuery: text, locationBias: { rectangle: SYDNEY_BOUNDS }, maxResultCount: 5, regionCode: "AU" }, "places.location,places.displayName,places.formattedAddress");
+    const list = (data.places as { location?: { latitude: number; longitude: number }; displayName?: { text?: string }; formattedAddress?: string }[] | undefined) ?? [];
+    const p = list.find((x) => x.location && inBox(x.location));
+    if (!p?.location) throw new Error(`"${text.slice(0, 60)}" isn't in the Sydney area`);
+    const where = { lat: p.location.latitude, lng: p.location.longitude, label: [p.displayName?.text, p.formattedAddress].filter(Boolean).join(", ").replace(/, Australia$/, "").slice(0, 100) };
+    found.set(key, { at: Date.now(), where });
+    return where;
+  }
+
   async function drive(from: string, to: string, via?: { lat: number; lng: number }, polyline = false, when?: { departAt?: Date; model?: "BEST_GUESS" | "PESSIMISTIC" | "OPTIMISTIC" }) {
     // Traffic for a time in the future is predicted by Google from past traffic; a time that has passed means "now".
     const depart = when?.departAt && when.departAt.getTime() > Date.now() + 20_000 ? when.departAt : null;
+    const [start, end] = await Promise.all([inSydney(from), inSydney(to)]);
     const data = await post(
       "https://routes.googleapis.com/directions/v2:computeRoutes",
       {
-        origin: waypoint(from),
-        destination: waypoint(to),
+        origin: waypoint(start),
+        destination: waypoint(end),
         ...(via ? { intermediates: [waypoint(via)] } : {}),
         travelMode: "DRIVE",
         // A traffic model (how pessimistic to be about a future time) is only accepted with the "optimal" preference.
@@ -65,7 +97,7 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
     const r = (data.routes as { duration?: string; distanceMeters?: number; polyline?: { encodedPolyline?: string } }[] | undefined)?.[0];
     const secs = seconds(r?.duration);
     if (!r || secs === null) throw new Error("no route found");
-    return { info: { minutes: Math.round(secs / 60), km: Math.round(((r.distanceMeters ?? 0) / 1000) * 10) / 10 } as RouteInfo, seconds: secs, meters: r.distanceMeters ?? 0, polyline: r.polyline?.encodedPolyline };
+    return { info: { minutes: Math.round(secs / 60), km: Math.round(((r.distanceMeters ?? 0) / 1000) * 10) / 10, from: start.label, to: end.label } as RouteInfo, seconds: secs, meters: r.distanceMeters ?? 0, polyline: r.polyline?.encodedPolyline };
   }
 
   return {
@@ -106,11 +138,12 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
     async onTheWay(from: string, to: string, kind: string, extra?: string, departAt?: Date): Promise<{ direct: RouteInfo; places: OnTheWay[] }> {
       const k = KINDS[kind];
       if (!k) throw new Error(`kind must be one of ${MAP_KINDS.join(", ")}`);
+      if (kind === "other" && !extra) throw new Error("kind 'other' needs a name to look for");
       const direct = await drive(from, to, undefined, true, { departAt });
       if (!direct.polyline) throw new Error("no route shape");
       const found = await post(
         "https://places.googleapis.com/v1/places:searchText",
-        { textQuery: extra ? `${extra} ${k.query}` : k.query, includedType: k.type, strictTypeFiltering: true, searchAlongRouteParameters: { polyline: { encodedPolyline: direct.polyline } } },
+        { textQuery: [extra, k.query].filter(Boolean).join(" ") || kind, ...(k.type ? { includedType: k.type, strictTypeFiltering: true } : {}), searchAlongRouteParameters: { polyline: { encodedPolyline: direct.polyline } } },
         "places.displayName,places.formattedAddress,places.location",
       );
       const candidates = ((found.places as { displayName?: { text?: string }; formattedAddress?: string; location?: { latitude: number; longitude: number } }[] | undefined) ?? []).slice(0, 8);

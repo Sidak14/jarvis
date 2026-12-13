@@ -10,7 +10,8 @@ import type { AgentTool, Channel, ToolContext } from "./types";
 // passphrase is never shown to it.
 
 export const MAX_STEPS = 8;
-const HISTORY_MESSAGES = 16;
+const HISTORY_MESSAGES = 60; // counted in messages, but whole turns are dropped, oldest first
+const KEPT_TOOL_CHARS = 1500;
 const PENDING_MS = 5 * 60_000;
 const PHRASE_TRIES = 3;
 const MAX_TOOL_TEXT = 6000;
@@ -77,10 +78,17 @@ export function createEngine(deps: EngineDeps) {
     }
   }
 
-  const remember = (c: Conversation, user: string, assistant: string) => {
-    c.history.push({ role: "user", content: user }, { role: "assistant", content: assistant });
-    if (c.history.length > HISTORY_MESSAGES) c.history.splice(0, c.history.length - HISTORY_MESSAGES);
+  /** Keep a finished turn: what was said, AND the tool calls and what they returned, so a follow-up ("any other ones?") can use the full data. */
+  const rememberTurn = (c: Conversation, turn: ChatMessage[]) => {
+    for (const m of turn) c.history.push(m.role === "tool" && m.content.length > KEPT_TOOL_CHARS ? { ...m, content: `${m.content.slice(0, KEPT_TOOL_CHARS)}…` } : m);
+    // Drop whole turns (from one user message to the next) so a tool result is never left without its call.
+    while (c.history.length > HISTORY_MESSAGES) {
+      const next = c.history.findIndex((m, i) => i > 0 && m.role === "user");
+      if (next < 0) break;
+      c.history.splice(0, next);
+    }
   };
+  const remember = (c: Conversation, user: string, assistant: string) => rememberTurn(c, [{ role: "user", content: user }, { role: "assistant", content: assistant }]);
 
   /** Deals with the owner's answer to a parked action, in code. Returns the reply, or null if the message is something else. */
   async function answerPending(c: Conversation, text: string, ctx: ToolContext): Promise<string | null> {
@@ -143,12 +151,13 @@ export function createEngine(deps: EngineDeps) {
     if (direct !== null) return direct;
 
     const messages: ChatMessage[] = [{ role: "system", content: deps.systemPrompt(channel, ctx.now, extra) }, ...c.history, { role: "user", content: text }];
+    const turnStart = messages.length - 1; // the owner's message
     let announced = false;
     for (let step = 0; step < MAX_STEPS; step++) {
       const turn = await deps.gateway(messages, specs);
       if (turn.toolCalls.length === 0) {
         const said = (turn.content ?? "").trim() || "Sorry, I didn't get that.";
-        remember(c, text, said);
+        rememberTurn(c, [...messages.slice(turnStart), { role: "assistant", content: said }]);
         return said;
       }
       if (!announced) {
