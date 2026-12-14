@@ -108,3 +108,55 @@ export async function printerState(host: string, fetchFn: Fetch = fetch): Promis
     return "unknown";
   }
 }
+
+export type JobState = "pending" | "processing" | "canceled" | "aborted" | "completed" | "gone" | "unknown";
+
+/** Where one job is, read with Get-Job-Attributes. "gone" means the printer no longer knows it (it has finished and been forgotten). */
+export async function jobState(host: string, jobId: number, fetchFn: Fetch = fetch): Promise<JobState> {
+  const head = Buffer.from([0x02, 0x00, 0x00, 0x09, 0, 0, 0, 3]);
+  const body = Buffer.concat([
+    head,
+    Buffer.from([TAG.operation]),
+    str(TAG.charset, "attributes-charset", "utf-8"),
+    str(TAG.language, "attributes-natural-language", "en"),
+    str(TAG.uri, "printer-uri", `ipp://${host}/ipp/print`),
+    int("job-id", jobId),
+    str(TAG.keyword, "requested-attributes", "job-state"),
+    Buffer.from([TAG.end]),
+  ]);
+  try {
+    const res = await fetchFn(`http://${host}:631/ipp/print`, { method: "POST", headers: { "Content-Type": "application/ipp" }, body: new Uint8Array(body), signal: AbortSignal.timeout(8000) });
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length >= 4 && buf.readUInt16BE(2) === 0x0404) return "gone";
+    const at = buf.indexOf("job-state\0");
+    if (at < 0) return "unknown";
+    const value = buf.readInt32BE(at + "job-state".length + 2);
+    return value === 3 || value === 4 ? "pending" : value === 5 || value === 6 ? "processing" : value === 7 ? "canceled" : value === 8 ? "aborted" : value === 9 ? "completed" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * Waits until the printer has finished a job. Resolves when it is done (or the printer has forgotten it, or can't be asked, or
+ * `timeoutMs` passes: the next copy is then simply sent). Throws if the job was cancelled at the printer or failed.
+ */
+export async function waitForJob(
+  host: string,
+  jobId: number,
+  o: { pollMs?: number; timeoutMs?: number; fetchFn?: Fetch; sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
+): Promise<void> {
+  const poll = o.pollMs ?? 2000;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = o.now ?? Date.now;
+  const until = now() + (o.timeoutMs ?? 10 * 60_000);
+  let unknown = 0;
+  while (now() < until) {
+    const state = await jobState(host, jobId, o.fetchFn);
+    if (state === "completed" || state === "gone") return;
+    if (state === "canceled") throw new IppError("the job was cancelled at the printer");
+    if (state === "aborted") throw new IppError("the printer gave up on the job");
+    if (state === "unknown" && ++unknown >= 3) return; // can't be asked: don't hold the queue up for it
+    await sleep(poll);
+  }
+}

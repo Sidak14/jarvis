@@ -53,8 +53,12 @@
     form.append("copies", String(copies));
     form.append("color", choice.color);
     form.append("sides", choice.sides);
-    busy = true; refresh(); Home.setMsg("Sending to the printer…");
-    post("/api/print", form, true).then(done, failed);
+    busy = true; refresh(); Home.setMsg("Adding to the queue…");
+    post("/api/print", form, true).then(function (r) {
+      // Queued: the file is cleared, so another can be chosen while this one prints. The queue below shows how it is going.
+      if (r.json.ok) { fileInput.value = ""; nameEl.textContent = "No file chosen"; copies = 1; }
+      done(r); loadQueue();
+    }, failed);
   });
   scanBtn.addEventListener("click", function () {
     if (busy) return;
@@ -62,8 +66,36 @@
     post("/api/scan", JSON.stringify({ color: choice.scancolor === "color", duplex: choice.scanduplex === "double", email: document.getElementById("pr-email").value }), false).then(done, failed);
   });
 
-  Home.api("GET", "/api/print").then(function (r) {
-    if (r.json && r.json.on === false) Home.setMsg("Printing isn't set up (PRINTER_HOST in .env).", true);
-  });
+  // The queue: what is printing, what is waiting, and the last few that finished. Asked every few seconds while the page is open.
+  var queueEl = document.getElementById("pr-queue");
+  var jobsEl = document.getElementById("pr-jobs");
+  function describe(j) {
+    var n = j.copies === 1 ? "1 copy" : j.copies + " copies";
+    if (j.state === "waiting") return "Waiting (" + n + ")";
+    if (j.state === "preparing") return "Getting ready (" + n + ")";
+    if (j.state === "printing") return "Printing copy " + Math.max(1, j.copy) + " of " + j.copies;
+    if (j.state === "done") return "Done: " + n;
+    return "Didn't print: " + (j.error || "something went wrong");
+  }
+  function drawQueue(jobs) {
+    jobsEl.innerHTML = "";
+    queueEl.hidden = !jobs.length;
+    jobs.forEach(function (j) {
+      var li = document.createElement("li");
+      li.className = "pr-job pr-" + j.state;
+      var name = document.createElement("span"); name.className = "pr-job-name"; name.textContent = j.name;
+      var what = document.createElement("span"); what.className = "pr-job-state"; what.textContent = describe(j);
+      li.appendChild(name); li.appendChild(what);
+      jobsEl.appendChild(li);
+    });
+  }
+  function loadQueue() {
+    return Home.api("GET", "/api/print").then(function (r) {
+      if (r.json && r.json.on === false) Home.setMsg("Printing isn't set up (PRINTER_HOST in .env).", true);
+      else if (r.json && r.json.jobs) drawQueue(r.json.jobs);
+    });
+  }
+  loadQueue();
+  setInterval(loadQueue, 2500);
   refresh();
 })();

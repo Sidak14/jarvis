@@ -229,7 +229,7 @@ export function createHomeApp(deps: HomeDeps): Hono {
 
   // Print and scan. A file is uploaded from the page, saved for the length of the job, and deleted.
   const MAX_UPLOAD = 25 * 1024 * 1024;
-  app.get("/api/print", (c) => c.json({ on: Boolean(deps.print) }));
+  app.get("/api/print", (c) => c.json({ on: Boolean(deps.print), jobs: deps.print ? deps.print.service.jobs() : [] }));
   app.post("/api/print", async (c) => {
     if (!fromOurPage(c)) return c.json({ error: "bad request" }, 403);
     if (!deps.print) return c.json({ error: "Printing isn't set up (PRINTER_HOST)" }, 503);
@@ -246,10 +246,12 @@ export function createHomeApp(deps: HomeDeps): Hono {
       const bytes = Buffer.from(await (file as File).arrayBuffer());
       if (bytes.length > MAX_UPLOAD) return c.json({ error: "That file is over 25 MB." }, 413);
       fs.writeFileSync(tmp, bytes);
-      const out = await deps.print.service.print(tmp, name, { copies, color, duplex: form.sides !== "single" });
+      // Into the queue and back at once: the page shows how it is going (GET /api/print), and can queue more.
+      const ahead = deps.print.service.jobs().filter((j) => j.state === "waiting" || j.state === "preparing" || j.state === "printing").length;
+      const job = deps.print.service.submit(tmp, name, { copies, color, duplex: form.sides !== "single" });
       const who = checkAccess(c, deps.access);
-      console.log(`[home] print ${name} (${who.verdict}${who.email ? ` ${who.email}` : ""}): ${describeOutcome(out)}`);
-      return c.json({ ok: true, message: `Sent to the printer: ${describeOutcome(out)}` });
+      console.log(`[home] print queued: ${name}, ${copies} cop${copies === 1 ? "y" : "ies"} (${who.verdict}${who.email ? ` ${who.email}` : ""}), ${ahead} ahead`);
+      return c.json({ ok: true, id: job.id, ahead, message: ahead ? `Added to the queue: ${name} (${ahead} ahead of it).` : `Printing ${name}.` });
     } catch (err) {
       console.error("[home] print failed:", (err as Error).message);
       return c.json({ error: problemText(err) }, 502);

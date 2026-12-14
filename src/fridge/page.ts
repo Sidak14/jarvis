@@ -4,7 +4,7 @@ import { AC_FANS, AC_MODES } from "./ac";
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "14";
+export const HOME_ASSET_VERSION = "15";
 
 type Tab = "home" | "lights" | "tv" | "ac" | "print" | "cameras";
 // Each tab's icon is a path in a 24x24 box, drawn as a line.
@@ -199,6 +199,11 @@ export function printPage(): string {
     <div class="ac-row">${opt("sides", "double", "Double-sided", true)}${opt("sides", "single", "Single-sided")}</div>
     <button type="button" class="rk rk-go pr-go" id="pr-print" disabled>Print</button>
     <p class="pr-note">Auto picks black and white for a text document and colour when it has pictures or colour.</p>
+  </section>
+
+  <section class="card page-card pr-card pr-queue" id="pr-queue" aria-label="Print queue" aria-live="polite" hidden>
+    <h2 class="page-title">Print queue</h2>
+    <ul class="pr-jobs" id="pr-jobs"></ul>
   </section>
 
   <section class="card page-card pr-card" aria-label="Scan">

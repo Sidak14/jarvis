@@ -255,6 +255,17 @@ body[data-ac="off"] .ac-target { color: #5d6783; text-shadow: none; }
 .rk-go:disabled { background-image: linear-gradient(160deg, #283049, #1a2033); color: #8f99ae; box-shadow: none; }
 .pr-go { width: 100%; margin: 1.6rem 0 0.8rem; min-height: 10rem; border-radius: 5rem; }
 .pr-note { margin: 0 0 1rem; font-size: 2rem; color: #8f99ae; }
+.pr-jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.8rem; }
+.pr-job { display: flex; flex-direction: column; gap: 0.2rem; padding: 1rem 1.6rem; border-radius: 2rem; background: rgba(0, 0, 0, 0.22); border-left: 0.6rem solid #8f99ae; }
+.pr-job-name { font-size: 2.2rem; color: #f4f1ea; word-break: break-all; }
+.pr-job-state { font-size: 2rem; color: #aeb7cb; }
+.pr-printing { border-left-color: #5de08a; }
+.pr-printing .pr-job-state { color: #a2f7bf; font-weight: 700; }
+.pr-preparing { border-left-color: #f5c451; }
+.pr-done { border-left-color: #3b7a56; opacity: 0.75; }
+.pr-failed { border-left-color: #ff6b6b; }
+.pr-failed .pr-job-state { color: #ff9b9b; }
+.pr-queue[hidden] { display: none; }
 .pr-email { width: 100%; min-height: 8.4rem; margin-bottom: 0.6rem; padding: 0 2.4rem; box-sizing: border-box; border-radius: 4.2rem; border: 0.12rem solid rgba(255, 255, 255, 0.12); background: rgba(0, 0, 0, 0.28); color: #f4f1ea; font-size: 2.6rem; -webkit-user-select: text; user-select: text; }
 .pr-email:focus { outline: 0.3rem solid #a2f7bf; }
 
@@ -364,6 +375,8 @@ body[data-ac="off"] .ac-target { color: #5d6783; text-shadow: none; }
   .pr-count { font-size: 5rem; }
   .pr-go { min-height: 7.6rem; margin-top: 1.2rem; }
   .pr-note { font-size: 1.6rem; }
+  .pr-job-name { font-size: 1.8rem; }
+  .pr-job-state { font-size: 1.6rem; }
   .pr-email { min-height: 6.6rem; font-size: 2rem; padding: 0 1.8rem; }
 }
 /* a phone held sideways: the fridge layout at a readable scale, scrolling down */
