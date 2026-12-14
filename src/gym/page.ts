@@ -417,7 +417,7 @@ if (prForm) prForm.addEventListener("submit", function (e) {
 
 // A joke on Saju and Nav. It switches on when the page knows it is one of them: they chose their name, opened their cell, or this
 // address already tried to log something as one of them. Then the message is a pop-up (closing it reloads the page, so the form is empty
-// again), 4 in 10 clicks on a button or link do nothing, and 4 in 10 of the rest make the button run away instead of working (so about
+// again), 4 in 10 clicks on a button or link do nothing, and 8 in 10 of the rest make the button run away instead of working (so about
 // 36 in 100 count). Five clicks in ten seconds get a tip. Twenty presses offer a way out: shake the phone, and it is off for 20 seconds.
 function isPranked() {
   if (FLAGGED) return true;
@@ -429,9 +429,21 @@ function isPranked() {
 }
 function prankModal(text) { $("#prank-text").textContent = text; $("#prank").hidden = false; }
 $("#prank-ok").addEventListener("click", reload);
+var TAUNTS = ["yea u missed, like your dad should've", "Ooop, missed again", "Too slow cunt hurry up", "Don't touch me"];
+function taunt(el) {
+  var r = el.getBoundingClientRect();
+  var s = document.createElement("div");
+  s.textContent = TAUNTS[Math.floor(Math.random() * TAUNTS.length)];
+  s.style.cssText = "position:fixed;z-index:70;width:230px;padding:8px 11px;border-radius:6px;background:#b03325;color:#fff;font:700 .9rem sans-serif;text-align:center;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.4)";
+  s.style.left = Math.max(8, Math.min(window.innerWidth - 240, r.left + r.width / 2 - 115)) + "px";
+  s.style.top = Math.max(8, r.top - 48) + "px";
+  document.body.appendChild(s);
+  setTimeout(function () { s.remove(); }, 1500);
+}
 function dodge(el) {
   if (el.__dodging) return;
   el.__dodging = true;
+  taunt(el);
   var pos = getComputedStyle(el).position;
   if (pos === "static") el.style.position = "relative";
   el.style.zIndex = "30";
@@ -506,9 +518,9 @@ document.addEventListener("click", function (e) {
   recentClicks = recentClicks.filter(function (x) { return now - x < 10000; });
   recentClicks.push(now);
   if (recentClicks.length >= 5) tip("Yea keep clicking, it will work eventually", t);
-  // 4 in 10 clicks do nothing. Of the rest, 4 in 10 make the button run away, and that one does not count either.
+  // 4 in 10 clicks do nothing. Of the rest, 8 in 10 make the button run away, and that one does not count either.
   if (Math.random() < 0.4) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-  if (Math.random() < 0.4) { e.preventDefault(); e.stopImmediatePropagation(); dodge(t); }
+  if (Math.random() < 0.8) { e.preventDefault(); e.stopImmediatePropagation(); dodge(t); }
 }, true);
 
 function celebrate(d) {

@@ -242,7 +242,8 @@ describe("the clown rule on the page", () => {
     assert.ok(html.includes(`var PRANKED = [${nav},${saju}];`));
     assert.match(html, /id="prank"/);
     assert.match(html, /Math\.random\(\) < 0\.4\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); return/);
-    assert.match(html, /Math\.random\(\) < 0\.4\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); dodge\(t\)/, "a click that makes the button run away does not count");
+    for (const t of ["yea u missed, like your dad should've", "Ooop, missed again", "Too slow cunt hurry up", "Don't touch me"]) assert.ok(html.includes(t), t);
+    assert.match(html, /Math\.random\(\) < 0\.8\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); dodge\(t\)/, "a click that makes the button run away does not count");
     assert.match(html, /Yea keep clicking, it will work eventually/);
     assert.match(html, /recentClicks\.length >= 5/);
     assert.match(html, /\$\("#prank-ok"\)\.addEventListener\("click", reload\)/);
