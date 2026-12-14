@@ -8,7 +8,7 @@ import { config } from "../config";
 import { db } from "../db";
 import { esc } from "../html";
 import { sameSite } from "../ui/settings";
-import { addMember, closedReason, logPr, logWorkout, react, removeItem, restoreItem, prankGate } from "./gym";
+import { addMember, closedReason, flagVisitor, isFlagged, logPr, logWorkout, prankGate, prankNeeds, react, removeItem, restoreItem } from "./gym";
 import { gymPage } from "./page";
 import { MAX_PHOTO_BYTES, PHOTO_DIR, isPhotoFile, savePhoto } from "./photos";
 
@@ -63,7 +63,7 @@ form{width:min(340px,90vw);display:flex;flex-direction:column;gap:10px;text-alig
 gymRoutes.get("/", (c) => {
   if (!config.GYM_PASSWORD) return c.text("Not found", 404);
   c.header("Cache-Control", "no-store");
-  return loggedIn(c) ? c.html(gymPage(db, new Date(), BASE)) : c.html(loginPage(""));
+  return loggedIn(c) ? c.html(gymPage(db, new Date(), BASE, isFlagged(db, visitor(c)))) : c.html(loginPage(""));
 });
 
 gymRoutes.post("/login", bodyLimit({ maxSize: 2048 }), async (c) => {
@@ -99,8 +99,12 @@ gymRoutes.post("/log", bodyLimit({ maxSize: MAX_PHOTO_BYTES + 100_000, onError: 
   const no = refuseWrite(c, file instanceof File);
   if (no) return no;
   if (!form) return c.json({ ok: false, error: "Bad request." }, 400);
-  const gate = prankGate(db, Number(form.memberId), "workout", new Date());
-  if (gate?.block) return c.json({ ok: false, error: gate.text }, 400);
+  const now = new Date();
+  flagVisitor(db, visitor(c), Number(form.memberId), now); // pressing Log workout as Saju or Nav marks this address
+  const needs = prankNeeds(db, Number(form.memberId), form.note, file instanceof File && file.size > 0, now);
+  if (needs) return c.json({ ok: false, error: needs }, 400);
+  const gate = prankGate(db, Number(form.memberId), "workout", now);
+  if (gate?.block) return c.json({ ok: false, error: gate.text, modal: true }, 400);
   let photo: { file: string; kind: unknown } | undefined;
   if (file instanceof File && file.size > 0) {
     try {
@@ -120,8 +124,9 @@ gymRoutes.post("/api/:action", bodyLimit({ maxSize: 4096 }), async (c) => {
   if (no) return no;
   const b = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   const now = new Date();
+  if (c.req.param("action") === "lift") flagVisitor(db, visitor(c), b.memberId, now);
   const gate = c.req.param("action") === "lift" ? prankGate(db, b.memberId, "pr", now) : null;
-  if (gate?.block) return c.json({ ok: false, error: gate.text }, 400);
+  if (gate?.block) return c.json({ ok: false, error: gate.text, modal: true }, 400);
   const result = (() => {
     switch (c.req.param("action")) {
       case "add-member": return addMember(db, b.name, now);

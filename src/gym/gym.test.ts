@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
-import { addMember, closedReason, createGymTables, logPr, logWorkout, oneRepMax, react, removeItem, restoreItem, prankGate, standings, streak, activity, records } from "./gym";
+import { addMember, closedReason, createGymTables, flagVisitor, isFlagged, logPr, logWorkout, oneRepMax, prankGate, prankNeeds, react, removeItem, restoreItem, standings, streak, activity, records } from "./gym";
 import { gymPage } from "./page";
 import { isPhotoFile, sniff } from "./photos";
 
@@ -143,7 +143,7 @@ describe("gym challenge", () => {
     workout(db, ids[1], "2026-12-02");
     const html = gymPage(db, DEC5, "/gym-challenge/abc");
     assert.match(html, /Leaderboard/);
-    assert.match(html, /forfeit zone/);
+    assert.match(html, /Forfeit zone/);
     assert.match(html, /There is a forfeit|fewest workouts/);
     assert.ok(!html.includes("<script>x</script>"));
     assert.ok(html.includes("&lt;script&gt;x"));
@@ -158,8 +158,8 @@ describe("gym challenge", () => {
     const html = gymPage(db, new Date("2026-12-10T02:00:00Z"), "/gym-challenge");
     assert.equal((html.match(/class="wk"/g) ?? []).length, 5);
     assert.match(html, /data-current="1"/); // 10 Dec is in week 2
-    assert.match(html, /data-title="Week 1" data-range="1-7 Dec"/);
-    assert.match(html, /data-title="Week 5" data-range="29-31 Dec"/);
+    assert.match(html, /data-title="Week 1" data-range="1–7 Dec"/);
+    assert.match(html, /data-title="Week 5" data-range="29–31 Dec"/);
     assert.match(html, /This week has not started yet/); // weeks 3 to 5
   });
 
@@ -169,7 +169,9 @@ describe("gym challenge", () => {
     const html = gymPage(db, new Date("2027-01-02T00:00:00Z"), "/gym-challenge/abc");
     assert.match(html, /The challenge is over/);
     assert.match(html, /<b>Bob and Ann<\/b> face the forfeit/);
-    assert.ok(!html.includes('id="log-form"'));
+    const cells = html.match(/<button type="button" class="cell[^>]*>/g) ?? [];
+    assert.ok(cells.length > 0 && cells.every((c) => c.includes(" disabled")), "no cell can be tapped to log a workout");
+    assert.ok(!html.includes('id="pr-form"'));
   });
 });
 
@@ -225,7 +227,84 @@ describe("the clown rule (Saju and Nav)", () => {
     assert.match(html, /Nav 🤡/);
     assert.doesNotMatch(html, /Rijul 🤡/);
     assert.doesNotMatch(html, /class="tag clown"/, "no highlight behind it");
-    assert.match(html, /<span class="rank">🥇<\/span>/, "Rijul is first and keeps his medal");
-    assert.equal((html.match(/<span class="rank">🤡<\/span>/g) ?? []).length, 2, "Saju and Nav show a clown where a medal would be");
+    assert.match(html, /<span class="rk">01<\/span>/, "Rijul is first and keeps his number");
+    assert.equal((html.match(/<span class="rk">🤡<\/span>/g) ?? []).length, 2, "Saju and Nav show a clown in the rank slot");
+  });
+});
+
+describe("the clown rule on the page", () => {
+  it("gives the page the pranked members' ids, a pop-up for the message, and the click rules", () => {
+    const db = fresh();
+    member(db, "Rijul");
+    const nav = member(db, "Nav");
+    const saju = member(db, "Saju");
+    const html = gymPage(db, DEC5, "/bypass/gym-challenge");
+    assert.ok(html.includes(`var PRANKED = [${nav},${saju}];`));
+    assert.match(html, /id="prank"/);
+    assert.match(html, /Math\.random\(\) < 0\.4\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); return/);
+    assert.match(html, /Math\.random\(\) < 0\.4\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); dodge\(t\)/, "a click that makes the button run away does not count");
+    assert.match(html, /Yea keep clicking, it will work eventually/);
+    assert.match(html, /recentClicks\.length >= 5/);
+    assert.match(html, /\$\("#prank-ok"\)\.addEventListener\("click", reload\)/);
+  });
+  it("gives nobody a clown id when neither is in", () => {
+    const db = fresh();
+    member(db, "Rijul");
+    assert.ok(gymPage(db, DEC5, "/bypass/gym-challenge").includes("var PRANKED = [];"));
+  });
+});
+
+describe("the clown rule, round two", () => {
+  const at = (min: number) => new Date(Date.parse("2026-12-05T02:00:00Z") + min * 60_000);
+  it("starts the three tries again 30 minutes after the first one", () => {
+    const db = fresh();
+    const s = member(db, "Saju");
+    assert.equal(prankGate(db, s, "workout", at(0))?.text, "nah doesn't count. Do it 2 more times");
+    assert.equal(prankGate(db, s, "workout", at(20))?.text, "nah doesn't count. Do it 1 more time");
+    // the third try, 31 minutes after the first: the count was wiped, so it is a first try again
+    assert.equal(prankGate(db, s, "workout", at(31))?.text, "nah doesn't count. Do it 2 more times");
+    assert.equal(prankGate(db, s, "workout", at(40))?.text, "nah doesn't count. Do it 1 more time");
+    assert.equal(prankGate(db, s, "workout", at(50))?.text, "yea fuck you cunt");
+  });
+  it("needs a photo and a note from them, but not once the third try is through, and not from anyone else", () => {
+    const db = fresh();
+    const s = member(db, "Nav");
+    const other = member(db, "Rijul");
+    assert.match(prankNeeds(db, s, "legs", false, at(0)) ?? "", /photo and write what you did/);
+    assert.match(prankNeeds(db, s, "", true, at(0)) ?? "", /photo and write/);
+    assert.match(prankNeeds(db, s, "   ", true, at(0)) ?? "", /photo and write/);
+    assert.equal(prankNeeds(db, s, "legs", true, at(0)), null);
+    assert.equal(prankNeeds(db, other, "", false, at(0)), null);
+    for (const m of [0, 1, 2]) prankGate(db, s, "workout", at(m));
+    assert.equal(prankNeeds(db, s, "", true, at(3)), null, "the photos that follow the third try go through");
+  });
+  it("remembers an address that tried to log as one of them, and nobody else's", () => {
+    const db = fresh();
+    const s = member(db, "Saju");
+    const other = member(db, "Rijul");
+    assert.equal(isFlagged(db, "203.0.113.9"), false);
+    flagVisitor(db, "203.0.113.9", other, at(0));
+    assert.equal(isFlagged(db, "203.0.113.9"), false, "logging as someone else does nothing");
+    flagVisitor(db, "203.0.113.9", s, at(0));
+    flagVisitor(db, "203.0.113.9", s, at(1));
+    assert.equal(isFlagged(db, "203.0.113.9"), true);
+    assert.equal(isFlagged(db, "203.0.113.10"), false);
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM gym_flagged`).get()?.valueOf() !== undefined, true);
+  });
+  it("tells the page when the visitor is marked, and has the shake pop-up and the new layout", () => {
+    const db = fresh();
+    member(db, "Saju");
+    const plain = gymPage(db, DEC5, "/g");
+    const marked = gymPage(db, DEC5, "/g", true);
+    assert.ok(plain.includes("var FLAGGED = false;") && marked.includes("var FLAGGED = true;"));
+    assert.ok(marked.includes("I'll disable this for 20 seconds if you jerk your phone really hard"));
+    assert.match(marked, /Crew training log/);
+    assert.match(marked, /id="logm"/);
+    assert.doesNotMatch(marked, /href="#log"/, "there is no separate Log tab any more");
+    assert.match(marked, /pressing|presses >= 20/);
+  });
+  it("clears what was typed when one of them is chosen from the dropdown", () => {
+    const html = gymPage(fresh(), DEC5, "/g");
+    assert.match(html, /if \(PRANKED\.indexOf\(Number\(s\.value\)\) >= 0\) clearForms\(\);/);
   });
 });

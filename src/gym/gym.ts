@@ -74,7 +74,13 @@ export function createGymTables(db: Database.Database): void {
       kind       TEXT NOT NULL,
       tries      INTEGER NOT NULL DEFAULT 0,
       pass_until TEXT,
+      first_at   TEXT,
       PRIMARY KEY (member_id, kind)
+    );
+    CREATE TABLE IF NOT EXISTS gym_flagged (
+      ip        TEXT PRIMARY KEY,
+      member_id INTEGER NOT NULL,
+      at        TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS gym_log (
       id    INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,6 +89,8 @@ export function createGymTables(db: Database.Database): void {
       undo  TEXT
     );
   `);
+  // gym_gate first existed without first_at.
+  if (!(db.prepare(`PRAGMA table_info(gym_gate)`).all() as { name: string }[]).some((c) => c.name === "first_at")) db.exec(`ALTER TABLE gym_gate ADD COLUMN first_at TEXT`);
 }
 
 const UNDO_TABLE = { member: "gym_members", workout: "gym_workouts", photo: "gym_photos", pr: "gym_prs" } as const;
@@ -125,31 +133,67 @@ export function removeMember(db: Database.Database, id: unknown, now: Date): Res
 }
 
 // ---------- the clown rule (a joke on two friends: Saju and Nav) ----------
-// Each of them has to upload a workout, and a PR, three times before it counts. The first two are turned away ("nah doesn't count"), the third
-// goes through with a message. A workout can come with several photos sent one after the other, so after the third try everything
-// from them is let through for two minutes without counting again.
+// Each of them has to upload a workout, and a PR, three times (within 30 minutes of the first try) before it counts. The first two are
+// turned away ("nah doesn't count"), the third goes through with a message. A workout can come with several photos sent one after the
+// other, so after the third try everything from them is let through for two minutes without counting again.
+// A workout needs a photo and a note. And whoever's address tries to log a workout or PR as one of them is remembered: the page then
+// plays up for every button when it is opened from that address (see page.ts).
 
 export const isPranked = (name: string): boolean => /^\s*(saju|nav)\s*$/i.test(name);
 export const CLOWN = "🤡";
 const PRANK_TRIES = 3;
 const PRANK_WINDOW_MS = 2 * 60_000;
+const PRANK_RESET_MS = 30 * 60_000;
 export const PRANK_THIRD = "yea fuck you cunt";
+export const PRANK_NEEDS = "Add a photo and write what you did first.";
+
+/** Is this member one of the two (by id)? */
+export function isPrankedMember(db: Database.Database, memberId: unknown): boolean {
+  const name = typeof memberId === "number" ? memberName(db, memberId) : undefined;
+  return Boolean(name && isPranked(name));
+}
+
+type GateRow = { tries: number; pass_until: string | null; first_at: string | null };
+const gateRow = (db: Database.Database, memberId: number, kind: string) => db.prepare(`SELECT tries, pass_until, first_at FROM gym_gate WHERE member_id = ? AND kind = ?`).get(memberId, kind) as GateRow | undefined;
+
+/** Are their uploads being let through right now (the minutes after the third try)? */
+export function prankWindowOpen(db: Database.Database, memberId: number, kind: "workout" | "pr", now: Date): boolean {
+  const row = gateRow(db, memberId, kind);
+  return Boolean(row?.pass_until && Date.parse(row.pass_until) > now.getTime());
+}
+
+/** A workout from Saju or Nav needs a note and a photo (null: fine). Photos that follow the third try are not asked again. */
+export function prankNeeds(db: Database.Database, memberId: unknown, note: unknown, hasPhoto: boolean, now: Date): string | null {
+  if (!isPrankedMember(db, memberId) || closedReason(now)) return null;
+  if (prankWindowOpen(db, memberId as number, "workout", now)) return null;
+  return typeof note === "string" && note.trim() && hasPhoto ? null : PRANK_NEEDS;
+}
 
 /** For a workout or a PR from Saju or Nav: null to carry on as normal, or what to say. `block` means do not save it. */
 export function prankGate(db: Database.Database, memberId: unknown, kind: "workout" | "pr", now: Date): { block: boolean; text: string } | null {
-  const name = typeof memberId === "number" ? memberName(db, memberId) : undefined;
-  if (!name || !isPranked(name) || closedReason(now)) return null;
-  const row = db.prepare(`SELECT tries, pass_until FROM gym_gate WHERE member_id = ? AND kind = ?`).get(memberId, kind) as { tries: number; pass_until: string | null } | undefined;
-  if (row?.pass_until && Date.parse(row.pass_until) > now.getTime()) return null;
-  const tries = (row?.tries ?? 0) + 1;
+  if (!isPrankedMember(db, memberId) || closedReason(now)) return null;
+  const id = memberId as number;
+  const row = gateRow(db, id, kind);
+  if (prankWindowOpen(db, id, kind, now)) return null;
+  // The count starts again 30 minutes after the first try.
+  const fresh = !row || !row.first_at || now.getTime() - Date.parse(row.first_at) > PRANK_RESET_MS;
+  const tries = (fresh ? 0 : row.tries) + 1;
+  const firstAt = fresh ? now.toISOString() : (row.first_at as string);
   if (tries >= PRANK_TRIES) {
-    db.prepare(`INSERT INTO gym_gate (member_id, kind, tries, pass_until) VALUES (?, ?, 0, ?) ON CONFLICT (member_id, kind) DO UPDATE SET tries = 0, pass_until = excluded.pass_until`).run(memberId, kind, new Date(now.getTime() + PRANK_WINDOW_MS).toISOString());
+    db.prepare(`INSERT INTO gym_gate (member_id, kind, tries, pass_until, first_at) VALUES (?, ?, 0, ?, NULL) ON CONFLICT (member_id, kind) DO UPDATE SET tries = 0, pass_until = excluded.pass_until, first_at = NULL`).run(id, kind, new Date(now.getTime() + PRANK_WINDOW_MS).toISOString());
     return { block: false, text: PRANK_THIRD };
   }
-  db.prepare(`INSERT INTO gym_gate (member_id, kind, tries) VALUES (?, ?, ?) ON CONFLICT (member_id, kind) DO UPDATE SET tries = excluded.tries`).run(memberId, kind, tries);
+  db.prepare(`INSERT INTO gym_gate (member_id, kind, tries, first_at) VALUES (?, ?, ?, ?) ON CONFLICT (member_id, kind) DO UPDATE SET tries = excluded.tries, first_at = excluded.first_at`).run(id, kind, tries, firstAt);
   const left = PRANK_TRIES - tries;
   return { block: true, text: `nah doesn't count. Do it ${left} more time${left === 1 ? "" : "s"}` };
 }
+
+/** Remember the address that tried to log something as Saju or Nav (once is enough). */
+export function flagVisitor(db: Database.Database, ip: string, memberId: unknown, now: Date): void {
+  if (!ip || !isPrankedMember(db, memberId) || closedReason(now)) return;
+  db.prepare(`INSERT OR IGNORE INTO gym_flagged (ip, member_id, at) VALUES (?, ?, ?)`).run(ip, memberId, now.toISOString());
+}
+export const isFlagged = (db: Database.Database, ip: string): boolean => Boolean(ip) && Boolean(db.prepare(`SELECT 1 FROM gym_flagged WHERE ip = ?`).get(ip));
 
 // ---------- workouts and photos ----------
 
