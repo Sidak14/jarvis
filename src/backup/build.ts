@@ -25,6 +25,7 @@ const FILES: [string, string][] = [
   ["data/timeline/index.html", "data/timeline/index.html.txt"],
   ["data/timeline/data.js", "data/timeline/data.js.txt"],
   ["data/timeline/other.js", "data/timeline/other.js.txt"],
+  ["data/timeline/timeline.json", "data/timeline/timeline.json"], // each photo's time: what npm run timeline:build needs
 ];
 const DIRS: [string, string][] = [
   ["data/timeline/thumbs", "data/timeline/thumbs"],
@@ -45,8 +46,9 @@ const RESTORE = `Jarvis backup. To restore: git clone Sidak14/jarvis, npm instal
   data/jarvis.db                  -> data/jarvis.db         (Spotify login and history, saved places, expenses, gym, locations, call logs.
                                                              The plan tables are NOT in it: Jarvis makes empty ones when it starts)
   data/timeline/                  -> data/timeline/         (take the .txt off index.html.txt, data.js.txt and other.js.txt. This is the page, its
-                                                             data and the thumbnails only; the full-size photos in view/ were made from the
-                                                             originals in ~/Downloads/GSK+Tavleen Bday - merged)
+                                                             data and the thumbnails only. To make the full-size photos in view/ again, keep
+                                                             timeline.json there and run: npm run timeline:build -- "<the folder of
+                                                             originals, ~/Downloads/GSK+Tavleen Bday - merged>"  (see README))
   homeassistant/storage/          -> homeassistant/config/.storage/
   homeassistant/zigbee.db         -> homeassistant/config/zigbee.db
 `;

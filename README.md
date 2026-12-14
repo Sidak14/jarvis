@@ -352,7 +352,7 @@ step, no framework, no external fonts, scripts or analytics. Times are Australia
 On the **1st of every month at 3 am Sydney time** (or "Run now" on the Jobs page) Jarvis makes **one** `jarvis-backup-<date>.tar.gz` (about 8 MB):
 the secrets (`.env`, the Google service account, the Vapi ids, Home Assistant's `secrets.yaml`, `data/profile.md`), the database **without
 the plan tables** (the calendar already has confirmed plans; the chat text belongs to other people), the photo timeline's page, data and
-thumbnails (not the full-size photos, which were made from the originals in `~/Downloads`), and the Home Assistant pairings (`.storage`,
+thumbnails and `timeline.json` (not the full-size photos: `npm run timeline:build` makes them again from the originals), and the Home Assistant pairings (`.storage`,
 `zigbee.db`). `RESTORE.txt` inside says where each file goes. **It is not encrypted.**
 
 - It is saved to **iCloud Drive / Jarvis Backups** (the latest 12 are kept; `BACKUP_DIR` changes the folder) and emailed to `MAIL_USER`.
@@ -509,3 +509,24 @@ secret) and `/bypass/*`, which has one Cloudflare Access Bypass policy. To add a
 `src/app.ts` and give it its own authentication: nothing in front of it checks who is asking. As a second
 check, tunnel requests to `/spotify` are only served if they arrive on `PUBLIC_HOST` and carry
 the `Cf-Access-Jwt-Assertion` header. That header is checked for presence only, not verified.
+
+## Photo timeline generator (`src/timeline/`, `npm run timeline:build`)
+
+The birthday photo timeline (`/bypass/timeline`, files in `data/timeline/`, not in git) can be made again from the original photos and videos:
+
+```
+npm run timeline:build -- "<folder of originals>" [--out <folder>] [--dry]
+```
+
+It makes `view/NNN.jpg` (longest side 1800 px) or `view/NNN.mp4` (720 p), `thumbs/NNN.jpg` (240 px, videos 320 px), `data.js` (the weekend) and
+`other.js` (photos outside the weekend), numbers them in time order, and copies `index.html` and `timeline.json` next to them. It uses the Mac's own
+`sips`, `avconvert`, `qlmanage` and `afinfo`, so it **only runs on a Mac**. **It writes to `data/timeline-build`, never over the live folder**: look at
+the result, then `mv data/timeline data/timeline-old && mv data/timeline-build data/timeline`. `--dry` only lists what it would do.
+
+- **`data/timeline/timeline.json`** is what it needs (it is in the monthly backup): `from` / `to` (the weekend; inside = timeline, outside = other),
+  `times` (when each file was taken) and `skip` (files to leave out). Photo clocks are wrong too often (WhatsApp photos have none, exported videos
+  carry the export date), so the times in this file win. A new file's time comes from its name (`20261205_174632.jpg`, `Facetune_06-12-2026-...`),
+  then the camera; the ones it had to guess are printed and saved in `timeline.json`, so check them and edit the file if one is wrong.
+- Exact duplicates (same bytes) and the `_live.MOV` clips beside Live Photos are left out. `index.html` (the page itself) is not generated: it is
+  in the backup (`index.html.txt`).
+- The numbers in `view/` are by time, so they are different from the first build. Nothing else depends on them.

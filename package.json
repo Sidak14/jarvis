@@ -8,6 +8,7 @@
     "test": "tsc && node --test 'dist/**/*.test.js'",
     "start": "node dist/server.js",
     "chats": "node dist/plans/chats-cli.js",
+    "timeline:build": "tsc && node dist/timeline/build-cli.js",
     "voice:push": "tsc && node dist/voice/push.js"
   },
   "devDependencies": {
