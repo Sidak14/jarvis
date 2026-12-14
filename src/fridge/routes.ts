@@ -4,7 +4,7 @@ import path from "node:path";
 import { Hono, type Context } from "hono";
 import { config, ROOT } from "../config";
 import { db } from "../db";
-import { currentLocation, PEOPLE } from "../location/store";
+import { currentDriving, currentLocation, PEOPLE } from "../location/store";
 import { sharedAcQueue } from "./ac-shared";
 import type { AcQueue } from "./ac-queue";
 import { calendarAuth } from "../plans/index";
@@ -338,8 +338,8 @@ export const homeRoutes = createHomeApp({
   people: () =>
     PEOPLE.map(({ key, name }) => {
       const now = currentLocation(db, key);
-      // Away from home, work and the gym: for me that means driving (my phone only reports those three places); for the others, just "Out".
-      return { name, where: now ? (now.place === "Other" ? (key === "me" ? "Driving" : "Out") : now.place) : null };
+      // Away from home, work and the gym: "Driving" only while the phone says it is connected to CarPlay, otherwise just "Out".
+      return { name, where: now ? (now.place === "Other" ? (currentDriving(db, key)?.driving ? "Driving" : "Out") : now.place) : null };
     }),
   async week() {
     if (weekCache && Date.now() - weekCache.at < WEEK_CACHE_MS) return weekCache.days;
