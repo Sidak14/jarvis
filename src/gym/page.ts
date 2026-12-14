@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { h, raw } from "../ui/html";
-import { REACTIONS, START, END, activity, challengeDays, closedReason, niceDay, photos, prs, records, standings, sydneyDay, workouts } from "./gym";
+import { REACTIONS, START, END, CLOWN, activity, challengeDays, closedReason, isPranked, niceDay, photos, prs, records, standings, sydneyDay, workouts } from "./gym";
 
 // The page at /bypass/gym-challenge. It has its own small layout (no Jarvis navigation), because the people who open it are friends
 // with a link, not me. All the styling and the little bit of script are inline so the page needs no other files.
@@ -25,8 +25,8 @@ export function gymPage(db: Database.Database, now: Date, base: string): string 
   const board = table.length === 0
     ? h`<p class="muted">Nobody has joined yet. Add yourself under Members below.</p>`
     : h`<ol class="board">${table.map((r) => h`<li class="${r.zone ? "zone" : ""} ${r.count > 0 && r.rank <= 3 ? `top${r.rank}` : ""}">
-        <span class="rank">${r.count > 0 && r.rank <= 3 ? MEDAL[r.rank - 1] : r.rank}</span>
-        <span class="who-name"><span class="nm">${r.name}${r.zone ? h` <span class="tag">forfeit zone</span>` : ""}</span><small>${r.streak > 1 ? `🔥 ${r.streak} day streak` : r.last ? `last: ${niceDay(r.last)}` : "no workouts yet"}</small><span class="bar"><i style="width:${Math.round((r.count / (table[0].count || 1)) * 100)}%"></i></span></span>
+        <span class="rank">${r.count > 0 && r.rank <= 3 ? (isPranked(r.name) ? CLOWN : MEDAL[r.rank - 1]) : r.rank}</span>
+        <span class="who-name"><span class="nm">${r.name}${isPranked(r.name) ? ` ${CLOWN}` : ""}${r.zone ? h` <span class="tag">forfeit zone</span>` : ""}</span><small>${r.streak > 1 ? `🔥 ${r.streak} day streak` : r.last ? `last: ${niceDay(r.last)}` : "no workouts yet"}</small><span class="bar"><i style="width:${Math.round((r.count / (table[0].count || 1)) * 100)}%"></i></span></span>
         <span class="count"><b>${r.count}</b><small>workouts</small></span></li>`)}</ol>`;
   const verdict = over
     ? h`<p class="banner end">The challenge is over. ${zoneNames.length ? h`<b>${zoneNames.join(" and ")}</b> face the forfeit.` : "Nobody is in the forfeit zone."}</p>`
@@ -261,12 +261,15 @@ if (logForm) logForm.addEventListener("submit", function (e) {
   button.disabled = true;
   var n = picked.length;
   // The workout is logged with the first photo; the rest are added to the same day (it still counts once).
+  var prank = "";
   var next = function (i) {
     say("#log-msg", n ? "Uploading photo " + (i + 1) + " of " + n + "..." : "Saving...", true);
     var step = n ? shrink(picked[i]).then(function (f) { return sendLog(i === 0 ? base : { memberId: who, day: base.day, kind: base.kind, note: "" }, f); }) : sendLog(base, null);
     return step.then(function (d) {
       if (!d.ok) { button.disabled = false; return say("#log-msg", d.error + (i > 0 ? " (the earlier photos were saved)" : "")); }
+      if (d.prank) prank = d.prank;
       if (i + 1 < n) return next(i + 1);
+      if (prank) { say("#log-msg", prank, true); return setTimeout(reload, 4000); }
       say("#log-msg", "Logged! 💪", true);
       reload();
     });
@@ -281,6 +284,7 @@ if (prForm) prForm.addEventListener("submit", function (e) {
   if (!who) return say("#pr-msg", "Pick who you are first.");
   api("lift", { memberId: Number(who), exercise: prForm.exercise.value, weight: prForm.weight.value, reps: prForm.reps.value }).then(function (d) {
     if (!d.ok) return say("#pr-msg", d.error);
+    if (d.prank) { say("#pr-msg", d.prank, true); return setTimeout(function () { if (d.isPr) celebrate(d); else reload(); }, 3500); }
     if (d.isPr) return celebrate(d);
     say("#pr-msg", d.firstTime ? "Saved. That is your starting point for " + d.exercise + ", now beat it!" : "Saved. Not a PR this time.", true);
     setTimeout(reload, 1500);

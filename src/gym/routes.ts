@@ -8,7 +8,7 @@ import { config } from "../config";
 import { db } from "../db";
 import { esc } from "../html";
 import { sameSite } from "../ui/settings";
-import { addMember, closedReason, logPr, logWorkout, react, removeItem, restoreItem } from "./gym";
+import { addMember, closedReason, logPr, logWorkout, react, removeItem, restoreItem, prankGate } from "./gym";
 import { gymPage } from "./page";
 import { MAX_PHOTO_BYTES, PHOTO_DIR, isPhotoFile, savePhoto } from "./photos";
 
@@ -99,6 +99,8 @@ gymRoutes.post("/log", bodyLimit({ maxSize: MAX_PHOTO_BYTES + 100_000, onError: 
   const no = refuseWrite(c, file instanceof File);
   if (no) return no;
   if (!form) return c.json({ ok: false, error: "Bad request." }, 400);
+  const gate = prankGate(db, Number(form.memberId), "workout", new Date());
+  if (gate?.block) return c.json({ ok: false, error: gate.text }, 400);
   let photo: { file: string; kind: unknown } | undefined;
   if (file instanceof File && file.size > 0) {
     try {
@@ -109,7 +111,7 @@ gymRoutes.post("/log", bodyLimit({ maxSize: MAX_PHOTO_BYTES + 100_000, onError: 
   }
   const result = logWorkout(db, { memberId: Number(form.memberId), day: form.day, note: form.note, photo }, new Date());
   if (!result.ok && photo) fs.rmSync(path.join(PHOTO_DIR, photo.file), { force: true });
-  return c.json(result, result.ok ? 200 : 400);
+  return c.json(result.ok && gate ? { ...result, prank: gate.text } : result, result.ok ? 200 : 400);
 });
 
 // Everything else is a small JSON request.
@@ -118,6 +120,8 @@ gymRoutes.post("/api/:action", bodyLimit({ maxSize: 4096 }), async (c) => {
   if (no) return no;
   const b = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
   const now = new Date();
+  const gate = c.req.param("action") === "lift" ? prankGate(db, b.memberId, "pr", now) : null;
+  if (gate?.block) return c.json({ ok: false, error: gate.text }, 400);
   const result = (() => {
     switch (c.req.param("action")) {
       case "add-member": return addMember(db, b.name, now);
@@ -128,5 +132,5 @@ gymRoutes.post("/api/:action", bodyLimit({ maxSize: 4096 }), async (c) => {
       default: return { ok: false as const, error: "Unknown action." };
     }
   })();
-  return c.json(result, result.ok ? 200 : 400);
+  return c.json(result.ok && gate ? { ...result, prank: gate.text } : result, result.ok ? 200 : 400);
 });

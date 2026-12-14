@@ -69,6 +69,13 @@ export function createGymTables(db: Database.Database): void {
       removed    INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS gym_gate (
+      member_id  INTEGER NOT NULL,
+      kind       TEXT NOT NULL,
+      tries      INTEGER NOT NULL DEFAULT 0,
+      pass_until TEXT,
+      PRIMARY KEY (member_id, kind)
+    );
     CREATE TABLE IF NOT EXISTS gym_log (
       id    INTEGER PRIMARY KEY AUTOINCREMENT,
       at    TEXT NOT NULL,
@@ -115,6 +122,33 @@ export function removeMember(db: Database.Database, id: unknown, now: Date): Res
   db.prepare(`UPDATE gym_members SET removed = 1 WHERE id = ?`).run(id);
   note(db, now, `${name} was removed.`, `member:${id}`);
   return { ok: true };
+}
+
+// ---------- the clown rule (a joke on two friends: Saju and Nav) ----------
+// Each of them has to upload a workout, and a PR, three times before it counts. The first two are turned away ("nah doesn't count"), the third
+// goes through with a message. A workout can come with several photos sent one after the other, so after the third try everything
+// from them is let through for two minutes without counting again.
+
+export const isPranked = (name: string): boolean => /^\s*(saju|nav)\s*$/i.test(name);
+export const CLOWN = "🤡";
+const PRANK_TRIES = 3;
+const PRANK_WINDOW_MS = 2 * 60_000;
+export const PRANK_THIRD = "yea fuck you cunt";
+
+/** For a workout or a PR from Saju or Nav: null to carry on as normal, or what to say. `block` means do not save it. */
+export function prankGate(db: Database.Database, memberId: unknown, kind: "workout" | "pr", now: Date): { block: boolean; text: string } | null {
+  const name = typeof memberId === "number" ? memberName(db, memberId) : undefined;
+  if (!name || !isPranked(name) || closedReason(now)) return null;
+  const row = db.prepare(`SELECT tries, pass_until FROM gym_gate WHERE member_id = ? AND kind = ?`).get(memberId, kind) as { tries: number; pass_until: string | null } | undefined;
+  if (row?.pass_until && Date.parse(row.pass_until) > now.getTime()) return null;
+  const tries = (row?.tries ?? 0) + 1;
+  if (tries >= PRANK_TRIES) {
+    db.prepare(`INSERT INTO gym_gate (member_id, kind, tries, pass_until) VALUES (?, ?, 0, ?) ON CONFLICT (member_id, kind) DO UPDATE SET tries = 0, pass_until = excluded.pass_until`).run(memberId, kind, new Date(now.getTime() + PRANK_WINDOW_MS).toISOString());
+    return { block: false, text: PRANK_THIRD };
+  }
+  db.prepare(`INSERT INTO gym_gate (member_id, kind, tries) VALUES (?, ?, ?) ON CONFLICT (member_id, kind) DO UPDATE SET tries = excluded.tries`).run(memberId, kind, tries);
+  const left = PRANK_TRIES - tries;
+  return { block: true, text: `nah doesn't count. Do it ${left} more time${left === 1 ? "" : "s"}` };
 }
 
 // ---------- workouts and photos ----------

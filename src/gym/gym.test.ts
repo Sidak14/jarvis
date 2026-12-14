@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
-import { addMember, closedReason, createGymTables, logPr, logWorkout, oneRepMax, react, removeItem, restoreItem, standings, streak, activity, records } from "./gym";
+import { addMember, closedReason, createGymTables, logPr, logWorkout, oneRepMax, react, removeItem, restoreItem, prankGate, standings, streak, activity, records } from "./gym";
 import { gymPage } from "./page";
 import { isPhotoFile, sniff } from "./photos";
 
@@ -170,5 +170,62 @@ describe("gym challenge", () => {
     assert.match(html, /The challenge is over/);
     assert.match(html, /<b>Bob and Ann<\/b> face the forfeit/);
     assert.ok(!html.includes('id="log-form"'));
+  });
+});
+
+describe("the clown rule (Saju and Nav)", () => {
+  const at = (s: string) => new Date(`2026-12-05T02:00:${s}Z`);
+  it("turns his first two workouts away and lets the third through with the message", () => {
+    const db = fresh();
+    const s = member(db, "Saju");
+    assert.deepEqual(prankGate(db, s, "workout", at("00")), { block: true, text: "nah doesn't count. Do it 2 more times" });
+    assert.deepEqual(prankGate(db, s, "workout", at("10")), { block: true, text: "nah doesn't count. Do it 1 more time" });
+    assert.deepEqual(prankGate(db, s, "workout", at("20")), { block: false, text: "yea fuck you cunt" });
+  });
+  it("lets the photos of that third workout through without counting again, then starts over for the next one", () => {
+    const db = fresh();
+    const s = member(db, "saju");
+    for (const t of ["00", "10", "20"]) prankGate(db, s, "workout", at(t));
+    assert.equal(prankGate(db, s, "workout", at("30")), null, "a second photo in the same go");
+    assert.equal(prankGate(db, s, "workout", at("40")), null);
+    const later = new Date("2026-12-05T02:05:00Z");
+    assert.equal(prankGate(db, s, "workout", later)?.block, true, "the next workout starts at one again");
+  });
+  it("counts workouts and PRs separately, and only for Saju", () => {
+    const db = fresh();
+    const s = member(db, "Saju");
+    const other = member(db, "Rijul");
+    prankGate(db, s, "workout", at("00"));
+    assert.equal(prankGate(db, s, "pr", at("05"))?.text, "nah doesn't count. Do it 2 more times");
+    assert.equal(prankGate(db, other, "workout", at("06")), null);
+    assert.equal(prankGate(db, other, "pr", at("07")), null);
+    assert.equal(prankGate(db, 999, "workout", at("08")), null);
+  });
+  it("leaves him alone when the challenge is closed", () => {
+    const db = fresh();
+    const s = member(db, "Saju");
+    assert.equal(prankGate(db, s, "workout", new Date("2027-01-05T02:00:00Z")), null);
+  });
+  it("treats Nav the same way, but not a name that only starts with Nav", () => {
+    const db = fresh();
+    const nav = member(db, "Nav");
+    const navsirat = member(db, "Navsirat");
+    assert.equal(prankGate(db, nav, "workout", at("00"))?.text, "nah doesn't count. Do it 2 more times");
+    assert.equal(prankGate(db, nav, "workout", at("10"))?.text, "nah doesn't count. Do it 1 more time");
+    assert.equal(prankGate(db, nav, "workout", at("20"))?.text, "yea fuck you cunt");
+    assert.equal(prankGate(db, navsirat, "workout", at("30")), null);
+  });
+  it("puts a clown next to their names, and in place of the medal, and nobody else's", () => {
+    const db = fresh();
+    const [s, n, r] = [member(db, "Saju"), member(db, "Nav"), member(db, "Rijul")];
+    for (const id of [s, n, r]) workout(db, id, "2026-12-02");
+    workout(db, r, "2026-12-03");
+    const html = gymPage(db, DEC5, "/bypass/gym-challenge");
+    assert.match(html, /Saju 🤡/);
+    assert.match(html, /Nav 🤡/);
+    assert.doesNotMatch(html, /Rijul 🤡/);
+    assert.doesNotMatch(html, /class="tag clown"/, "no highlight behind it");
+    assert.match(html, /<span class="rank">🥇<\/span>/, "Rijul is first and keeps his medal");
+    assert.equal((html.match(/<span class="rank">🤡<\/span>/g) ?? []).length, 2, "Saju and Nav show a clown where a medal would be");
   });
 });
