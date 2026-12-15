@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 
-// Sends one email with one attachment over SMTP (Gmail: smtp.gmail.com, port 465, a Google "app password"). No library: the
+// Sends one email with an optional attachment over SMTP (Gmail: smtp.gmail.com, port 465, a Google "app password"). The
 // conversation is a handful of lines. Everything that goes into a header is checked first, so an address or subject can never
 // add headers or extra recipients.
 
@@ -18,7 +18,7 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
-  attachment: { filename: string; data: Buffer; contentType: string };
+  attachment?: { filename: string; data: Buffer; contentType: string };
 }
 export class MailError extends Error {}
 
@@ -33,30 +33,41 @@ const header = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s
 
 /** The whole message as it goes over the wire (before dot-stuffing). */
 export function buildMime(from: string, m: MailMessage, now: Date = new Date()): string {
-  for (const v of [from, m.to, m.subject, m.attachment.filename, m.attachment.contentType]) if (/[\r\n]/.test(v)) throw new MailError("a line break in an email header");
+  const { attachment } = m;
+  const headers = [from, m.to, m.subject];
+  if (attachment) headers.push(attachment.filename, attachment.contentType);
+  if (headers.some((v) => /[\r\n]/.test(v))) throw new MailError("a line break in an email header");
   if (!isEmailAddress(m.to)) throw new MailError(`"${m.to.slice(0, 60)}" is not an email address`);
-  const boundary = `jarvis-${crypto.randomBytes(12).toString("hex")}`;
-  const name = m.attachment.filename.replace(/[^\w .()+-]/g, "_");
-  return [
+  const envelope = [
     `From: Jarvis <${from}>`,
     `To: <${m.to}>`,
     `Subject: ${header(m.subject)}`,
     `Date: ${now.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: <${crypto.randomBytes(12).toString("hex")}@jarvis.local>`,
     "MIME-Version: 1.0",
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
-    "",
-    `--${boundary}`,
+  ];
+  const body = [
     'Content-Type: text/plain; charset="utf-8"',
     "Content-Transfer-Encoding: base64",
     "",
     wrap(b64(m.text)),
+  ];
+  if (!attachment) return [...envelope, ...body, ""].join("\r\n");
+
+  const boundary = `jarvis-${crypto.randomBytes(12).toString("hex")}`;
+  const name = attachment.filename.replace(/[^\w .()+-]/g, "_");
+  return [
+    ...envelope,
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    "",
     `--${boundary}`,
-    `Content-Type: ${m.attachment.contentType}; name="${name}"`,
+    ...body,
+    `--${boundary}`,
+    `Content-Type: ${attachment.contentType}; name="${name}"`,
     "Content-Transfer-Encoding: base64",
     `Content-Disposition: attachment; filename="${name}"`,
     "",
-    wrap(b64(m.attachment.data)),
+    wrap(b64(attachment.data)),
     `--${boundary}--`,
     "",
   ].join("\r\n");

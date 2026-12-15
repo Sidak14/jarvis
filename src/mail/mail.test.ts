@@ -18,6 +18,13 @@ describe("email", () => {
     const m = buildMime("me@x.com", { to: "a@b.com", subject: "Scan", text: "hello", attachment: att });
     assert.ok(m.includes("To: <a@b.com>") && m.includes('filename="scan-1.pdf"') && m.includes(Buffer.from("%PDF-x").toString("base64")));
   });
+  it("builds a plain-text message without an attachment", () => {
+    const text = "Your password is test1234";
+    const m = buildMime("me@x.com", { to: "a@b.com", subject: "Test account", text });
+    assert.ok(m.includes('Content-Type: text/plain; charset="utf-8"'));
+    assert.ok(m.includes(`\r\n\r\n${Buffer.from(text).toString("base64")}\r\n`));
+    assert.ok(!m.includes("multipart/") && !m.includes("Content-Disposition:"));
+  });
   it("talks SMTP to a server", async () => {
     const got: string[] = [];
     const server = net.createServer((s) => {

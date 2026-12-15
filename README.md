@@ -35,6 +35,17 @@ The secret is compared in constant time. The auth check happens before the job l
 below). A handler registered with `registerWebhook(name, fn)` in `src/webhooks.ts` wins over a
 job with the same name; every other name still just triggers the job.
 
+## Temporary authentication test
+
+Open `/bypass/auth-test` on the Jarvis hostname. The existing `/bypass/*` Cloudflare policy covers this path. The flow is enabled by default on this branch. Set `AUTH_TEST_ENABLED=false` and restart to disable it.
+
+- `/bypass/auth-test/signup` collects first and last names, email, date of birth, optional display name and city, a chosen password, and a math CAPTCHA. Use synthetic profile details.
+- `/bypass/auth-test/signup-by-email` uses the same CAPTCHA and profile fields, then sends a generated password to the entered address. It uses the existing `MAIL_USER`, `MAIL_APP_PASSWORD`, `MAIL_HOST`, and `MAIL_PORT` settings. If scans already send successfully, the same configuration works here. A failed send releases the email for retry. Email signup is capped at 20 send attempts per five minutes.
+- `/bypass/auth-test/signin` accepts either type of password and opens the test account page.
+- `/bypass/auth-test/reset` is available only with `AUTH_TEST_RESET_SECRET` set. Generate a unique secret with `openssl rand -hex 32`, add it to the server's `.env`, and restart. Open the reset page over HTTPS, use HTTP Basic username `admin` and the secret as the password, then type `RESET` to confirm.
+
+Test accounts and sessions are stored in `data/auth-test.db`. Reset deletes both and signs out test users.
+
 ## Adding a job
 
 ```ts

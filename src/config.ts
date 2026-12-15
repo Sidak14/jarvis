@@ -19,6 +19,10 @@ const schema = z.object({
   // Public hostname of the Cloudflare tunnel (used to accept dashboard requests from it).
   PUBLIC_HOST: z.string().min(1).default("jarvis.gurveerkhalsa.com"),
 
+  // Temporary agent test flow. Reset is unavailable without a separate admin credential.
+  AUTH_TEST_ENABLED: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
+  AUTH_TEST_RESET_SECRET: z.string().min(32).optional(),
+
   // Shared password for the gym challenge page (/bypass/gym-challenge). Without it the page is off (404).
   GYM_PASSWORD: z.string().min(8, "must be at least 8 characters").optional(),
   // Shared password for the photo timeline (/bypass/timeline). Without it the page is off (404).
@@ -170,6 +174,7 @@ export function redactedConfig(): Record<string, string | number | boolean | und
   return {
     ...config,
     WEBHOOK_SECRET: "***",
+    AUTH_TEST_RESET_SECRET: config.AUTH_TEST_RESET_SECRET ? "***" : undefined,
     SPOTIFY_CLIENT_ID: config.SPOTIFY_CLIENT_ID ? "***" : undefined,
     SPOTIFY_CLIENT_SECRET: config.SPOTIFY_CLIENT_SECRET ? "***" : undefined,
     GOOGLE_SHEET_ID: config.GOOGLE_SHEET_ID ? "***" : undefined,

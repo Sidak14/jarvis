@@ -1,12 +1,15 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
-import { config } from "./config";
+import path from "node:path";
+import { AUTH_TEST_PATH, createAuthTestRoutes } from "./auth-test/routes";
+import { config, ROOT } from "./config";
 import { db } from "./db";
 import { isHomeNetworkRequest } from "./fridge/access";
 import { gymRoutes } from "./gym/routes";
 import { homeRoutes } from "./fridge/routes";
 import { gmailRoutes } from "./gmail/routes";
 import { invitesRoutes } from "./invites/routes";
+import { mailer } from "./mail";
 import { haWebhookRoutes } from "./jobs/voice";
 import { voiceRoutes } from "./voice/routes";
 import { calendarRoutes, plansRoutes } from "./plans/routes";
@@ -54,6 +57,14 @@ app.route("/voice", voiceRoutes); // old address: remove once Vapi calls /bypass
 
 app.get("/bypass/health", (c) => c.json({ ok: true }));
 app.get("/health", (c) => c.json({ ok: true })); // old address
+
+if (config.AUTH_TEST_ENABLED) {
+  app.route(AUTH_TEST_PATH, createAuthTestRoutes({
+    databasePath: path.join(ROOT, "data", "auth-test.db"),
+    mail: mailer,
+    resetSecret: config.AUTH_TEST_RESET_SECRET,
+  }));
+}
 
 // Spotify dashboard, login and manual run. Local-only (see spotify/routes.ts).
 app.route("/spotify", spotifyRoutes);
