@@ -20,7 +20,7 @@ import { currentPosition } from "../location/store";
 import type { WebSearch } from "./web";
 import type { AcQueue } from "../fridge/ac-queue";
 import { AiCapError } from "../ai/llm";
-import { addCallback } from "../callback/store";
+import { addCallback, armOnEvent, EVENTS } from "../callback/store";
 import { workoutsText } from "../hevy/store";
 import { ToolNote, type AgentTool, type ToolContext } from "./types";
 
@@ -365,17 +365,27 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   // ---- ring him back later
   tools.push({
     name: "call_me_back",
-    description: "Promise to phone him back. Use it when he says 'do this and get back to me', 'call me back in half an hour' or 'remind me later'. task: the work to do first, in a full sentence with everything needed (research, a search, a route); leave it out for a plain reminder. note: for a plain reminder, what to tell him. minutes: the earliest he wants the call (0 = as soon as the work is done). If he does not pick up, the answer goes to Telegram. Afterwards say a short goodbye to him (on a call, then hang up).",
-    schema: z.object({ task: z.string().max(800).optional(), note: z.string().max(600).optional(), minutes: z.number().min(0).max(1440).optional() }),
+    description: "Promise to phone him back. Use it when he says 'do this and get back to me', 'call me back in half an hour' or 'remind me later'. task: the work to do first, in a full sentence with everything needed (research, a search, a route); leave it out for a plain reminder. note: for a plain reminder, what to tell him. minutes: the earliest he wants the call (0 = as soon as the work is done); with `when` it is the delay after the event. when: wait for an event instead of a time ('call me when I'm driving again' = driving, 'when I get to work' = arrive_work, 'when Mum gets home' = mom_arrives_home...); within_hours: how long to wait for it (default 24). If he does not pick up, the answer goes to Telegram. Afterwards say a short goodbye to him (on a call, then hang up).",
+    schema: z.object({
+      task: z.string().max(800).optional(),
+      note: z.string().max(600).optional(),
+      minutes: z.number().min(0).max(1440).optional(),
+      when: z.enum(Object.keys(EVENTS) as [string, ...string[]]).optional(),
+      within_hours: z.number().min(1).max(72).optional(),
+    }),
     gate: "free",
     working: "Noting that down.",
-    run: async (a: { task?: string; note?: string; minutes?: number }, ctx) => {
+    run: async (a: { task?: string; note?: string; minutes?: number; when?: string; within_hours?: number }, ctx) => {
       if (!a.task?.trim() && !a.note?.trim()) throw new ToolNote("Say what the call back is for.");
       try {
-        addCallback(deps.db, { task: a.task?.trim(), note: a.note?.trim(), minutes: a.minutes }, ctx.now);
+        if (a.when) {
+          const hours = a.within_hours ?? 24;
+          armOnEvent(deps.db, { task: a.task?.trim(), note: a.note?.trim() ?? "", trigger: EVENTS[a.when].key, from: ctx.now, until: new Date(ctx.now.getTime() + hours * 3_600_000), afterMin: a.minutes ?? 0 }, ctx.now);
+        } else addCallback(deps.db, { task: a.task?.trim(), note: a.note?.trim(), minutes: a.minutes }, ctx.now);
       } catch (err) {
         throw new ToolNote((err as Error).message);
       }
+      if (a.when) return `Noted. I will ring him ${a.minutes ? `${a.minutes} minutes after ` : "as soon as "}${EVENTS[a.when].words}, if that happens in the next ${a.within_hours ?? 24} hours. If he does not pick up, I will send it on Telegram.`;
       return a.task?.trim()
         ? `Noted. I will work on it now and ring him${a.minutes ? ` in about ${a.minutes} minutes or when it is done, whichever is later` : " when it is done"}. If he does not pick up, I will send it on Telegram.`
         : `Noted. I will ring him in about ${a.minutes ?? 0} minutes. If he does not pick up, I will send it on Telegram.`;

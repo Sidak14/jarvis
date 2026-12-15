@@ -3,7 +3,7 @@ import type { WebhookHandler } from "../webhooks";
 import { applyDriving, applyLocation, applyPosition, parseDriving, parseLocation, parsePosition, type PersonKey } from "./store";
 
 /** POST /webhook/location/<me|mom> with {"kind": "location", "place": "home|work|gym", "event": "enter|leave"}. */
-export function createLocationWebhook(opts: { db: Database.Database; person: PersonKey; now?: () => Date; onArriveHome?: () => void; onLeaveHome?: () => void }): WebhookHandler {
+export function createLocationWebhook(opts: { db: Database.Database; person: PersonKey; now?: () => Date; onArriveHome?: () => void; onLeaveHome?: () => void; onEvent?: (trigger: string) => void }): WebhookHandler {
   return ({ body, rawText, log }) => {
     const pos = parsePosition(body);
     if (pos) {
@@ -15,6 +15,7 @@ export function createLocationWebhook(opts: { db: Database.Database; person: Per
     if (car) {
       applyDriving(opts.db, opts.person, car.driving, (opts.now ?? (() => new Date()))());
       log(`${opts.person} ${car.driving ? "started" : "stopped"} driving`);
+      if (car.driving) opts.onEvent?.(`${opts.person}:driving`);
       return { status: 202, body: { ok: true, driving: car.driving } };
     }
     const report = parseLocation(body);
@@ -24,6 +25,7 @@ export function createLocationWebhook(opts: { db: Database.Database; person: Per
     }
     const where = applyLocation(opts.db, opts.person, report, (opts.now ?? (() => new Date()))());
     log(`${opts.person} ${report.event} ${report.place}: now ${where}`);
+    opts.onEvent?.(`${opts.person}:${report.event}:${report.place}`);
     if (report.place === "home") (report.event === "enter" ? opts.onArriveHome : opts.onLeaveHome)?.();
     return { status: 202, body: { ok: true, location: where } };
   };

@@ -9,7 +9,7 @@ import type Database from "better-sqlite3";
 //   calling  the phone call has been placed
 //   done     finished (answered, or sent to Telegram)
 
-//   armed    waiting for me to leave home (then it becomes "waiting", due a set number of minutes later)
+//   armed    waiting for an event (I start driving, get home, leave work, Mum gets home...); then it becomes "waiting", due a set number of minutes later
 export type CallbackStatus = "armed" | "waiting" | "working" | "ready" | "calling" | "done";
 
 export interface Callback {
@@ -25,6 +25,7 @@ export interface Callback {
   arm_from: string | null;
   arm_until: string | null;
   after_min: number | null;
+  trigger_key: string | null;
 }
 
 export function createCallbackTables(db: Database.Database): void {
@@ -50,19 +51,36 @@ export function upgradeCallbackTables(db: Database.Database): void {
   addColumnIfMissing(db, "callbacks", "arm_from", "TEXT");
   addColumnIfMissing(db, "callbacks", "arm_until", "TEXT");
   addColumnIfMissing(db, "callbacks", "after_min", "INTEGER");
+  addColumnIfMissing(db, "callbacks", "trigger_key", "TEXT");
 }
 
 export const MAX_OPEN = 10;
 
-/** A call-back that starts when I next leave home between `from` and `until`: it rings `afterMin` minutes after I leave. */
-export function armOnLeave(db: Database.Database, opts: { note: string; from: Date; until: Date; afterMin: number }, now: Date): number {
-  const r = db.prepare(`INSERT INTO callbacks (created_at, note, due_at, status, updated_at, arm_from, arm_until, after_min) VALUES (?, ?, ?, 'armed', ?, ?, ?, ?)`).run(now.toISOString(), opts.note.slice(0, 600), opts.until.toISOString(), now.toISOString(), opts.from.toISOString(), opts.until.toISOString(), opts.afterMin);
+/** The things a call-back can wait for. The key is "<person>:<enter|leave>:<place>" or "<person>:driving". */
+export const EVENTS: Record<string, { key: string; words: string }> = {
+  driving: { key: "me:driving", words: "you next start driving" },
+  arrive_home: { key: "me:enter:home", words: "you next get home" },
+  arrive_work: { key: "me:enter:work", words: "you next get to work" },
+  arrive_gym: { key: "me:enter:gym", words: "you next get to the gym" },
+  leave_home: { key: "me:leave:home", words: "you next leave home" },
+  leave_work: { key: "me:leave:work", words: "you next leave work" },
+  leave_gym: { key: "me:leave:gym", words: "you next leave the gym" },
+  mom_arrives_home: { key: "mom:enter:home", words: "Mum next gets home" },
+  mom_leaves_home: { key: "mom:leave:home", words: "Mum next leaves home" },
+  sukhleen_arrives_home: { key: "sukhleen:enter:home", words: "Sukhleen next gets home" },
+};
+
+/** A call-back that waits for an event (between `from` and `until`), then rings `afterMin` minutes later. */
+export function armOnEvent(db: Database.Database, opts: { note: string; task?: string; trigger: string; from: Date; until: Date; afterMin: number }, now: Date): number {
+  const open = (db.prepare(`SELECT count(*) c FROM callbacks WHERE status != 'done'`).get() as { c: number }).c;
+  if (open >= MAX_OPEN) throw new Error("too many call-backs are already waiting");
+  const r = db.prepare(`INSERT INTO callbacks (created_at, task, note, due_at, status, updated_at, arm_from, arm_until, after_min, trigger_key) VALUES (?, ?, ?, ?, 'armed', ?, ?, ?, ?, ?)`).run(now.toISOString(), (opts.task ?? "").slice(0, 800), opts.note.slice(0, 600), opts.until.toISOString(), now.toISOString(), opts.from.toISOString(), opts.until.toISOString(), opts.afterMin, opts.trigger);
   return Number(r.lastInsertRowid);
 }
 
-/** I just left home: every armed call-back whose window is open now starts its countdown. Returns how many. */
-export function leftHome(db: Database.Database, now: Date): number {
-  const rows = db.prepare(`SELECT id, after_min FROM callbacks WHERE status = 'armed' AND arm_from <= ? AND arm_until >= ?`).all(now.toISOString(), now.toISOString()) as { id: number; after_min: number | null }[];
+/** Something happened (`trigger`): every armed call-back waiting for it, with its window open now, starts its countdown. Returns how many. */
+export function fire(db: Database.Database, trigger: string, now: Date): number {
+  const rows = db.prepare(`SELECT id, after_min FROM callbacks WHERE status = 'armed' AND trigger_key = ? AND arm_from <= ? AND arm_until >= ?`).all(trigger, now.toISOString(), now.toISOString()) as { id: number; after_min: number | null }[];
   for (const r of rows) db.prepare(`UPDATE callbacks SET status = 'waiting', due_at = ?, updated_at = ? WHERE id = ?`).run(new Date(now.getTime() + (r.after_min ?? 0) * 60_000).toISOString(), now.toISOString(), r.id);
   return rows.length;
 }
