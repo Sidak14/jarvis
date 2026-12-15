@@ -4,6 +4,7 @@ import { getState as tgState } from "../../telegram/state";
 import { ago } from "../../telegram/format";
 import { money, plural, usd } from "../format";
 import { buildAiUsage } from "./ai";
+import { lastSync, training } from "../../hevy/store";
 import { buildExpenses, type ExpensesVM } from "./expenses";
 import { buildGmail, type GmailVM } from "./gmail";
 import { buildJobs, lastOkAt } from "./jobs";
@@ -45,6 +46,23 @@ export function expensesModule(ctx: UiContext, p: Parts): ModuleStatus {
       { label: "Uncategorised (this month)", value: String(e.tiles.uncategorised) },
       { label: "Google Sheet", value: ctx.flags.sheetConfigured ? "configured" : "not configured" },
     ],
+  };
+}
+
+export function gymModule(ctx: UiContext): ModuleStatus {
+  const t = training(ctx.db, ctx.now);
+  const synced = lastSync(ctx.db);
+  const stale = synced ? ctx.now.getTime() - synced.getTime() > 24 * 3_600_000 : false;
+  const ago = t.daysSince === null ? "" : t.daysSince === 0 ? "today" : t.daysSince === 1 ? "yesterday" : `${t.daysSince} days ago`;
+  return {
+    key: "gym",
+    name: "Training",
+    state: !synced ? "off" : stale ? "warn" : "ok",
+    summary: !synced ? "Waiting for the first Hevy sync" : t.lastAt ? `Last trained ${ago} (${t.lastTitle}) · ${plural(t.daysThisWeek, "day")} this week` : "No workouts in Hevy yet",
+    lastOkAt: synced,
+    link: "/",
+    issues: stale ? ["Hevy has not synced for over a day"] : [],
+    facts: [{ label: "Days trained this week", value: String(t.daysThisWeek) }],
   };
 }
 
@@ -264,7 +282,7 @@ export function buildOverview(ctx: UiContext): OverviewVM & { jobs: JobVM[]; ai:
     spotify: buildSpotify(ctx),
     plans: buildPlans(ctx),
   };
-  const modules = [expensesModule(ctx, parts), gmailModule(ctx, parts), spotifyModule(ctx, parts), telegramModule(ctx, parts), plansModule(ctx, parts), beeperModule(ctx, parts), ...(ctx.flags.voice ? [voiceModule(buildVoice(db, now, ctx.flags.voice), jobs)] : [])];
+  const modules = [gymModule(ctx), expensesModule(ctx, parts), gmailModule(ctx, parts), spotifyModule(ctx, parts), telegramModule(ctx, parts), plansModule(ctx, parts), beeperModule(ctx, parts), ...(ctx.flags.voice ? [voiceModule(buildVoice(db, now, ctx.flags.voice), jobs)] : [])];
 
   const ai = buildAiUsage(db, now);
   const items: Issue[] = [];

@@ -28,6 +28,8 @@ export interface JournalOptions {
   /** One plain model call (no tools): used for the opening line and the summary of a session. */
   ask?: (system: string, user: string) => Promise<string>;
   now?: () => Date;
+  /** One plain line about his recent training (from Hevy), added to the prompt. */
+  training?: () => string;
 }
 
 export function createJournal(options: JournalOptions) {
@@ -82,6 +84,9 @@ ${read("profile.md") || "(nothing yet)"}
 THINGS LEARNED SINCE
 ${memory() || "(nothing yet)"}
 
+HIS TRAINING (from Hevy, kept up to date; mention it only when it fits, e.g. he says he trained or asks)
+${options.training?.() || "(unknown)"}
+
 THE LAST FEW DAYS
 ${recent || "(no earlier sessions)"}
 
@@ -113,7 +118,8 @@ RULES
     let body = "";
     if (!fs.existsSync(file)) body += `# ${s.date}\n\n`;
     if (s.turns.length === 1) body += `\n## ${s.started} · ${callId.slice(0, 8)}\n\n`;
-    body += `**${who === "you" ? "You" : who === "note" ? "Note" : "Jarvis"}:** ${text.replace(/\s+/g, " ").trim()}\n\n`;
+    const stamp = new Intl.DateTimeFormat("en-AU", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(at);
+    body += `\`${stamp}\` **${who === "you" ? "You" : who === "note" ? "Note" : "Jarvis"}:** ${text.replace(/\s+/g, " ").trim()}\n\n`;
     fs.appendFileSync(file, body, { mode: 0o600 });
   }
 
@@ -204,9 +210,9 @@ export function createSessions(opts: { ttlMs?: number; now?: () => Date } = {}) 
 }
 export type Sessions = ReturnType<typeof createSessions>;
 
-/** Is it time for the nightly reminder? From the set time (Sydney), if he has not journaled and it was not sent yet today. */
-export function nudgeDue(now: Date, opts: { hour: number; minute: number; journaled: boolean; alreadyNudged: boolean }): boolean {
-  if (opts.alreadyNudged || opts.journaled) return false;
+/** Is it time for the nightly reminder? From the set time (Sydney), if he is at home, has not journaled, and it was not sent yet today (away at that time: it comes once he is home). */
+export function nudgeDue(now: Date, opts: { hour: number; minute: number; journaled: boolean; alreadyNudged: boolean; atHome: boolean }): boolean {
+  if (opts.alreadyNudged || opts.journaled || !opts.atHome) return false;
   const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Australia/Sydney", hour: "2-digit", minute: "2-digit", hour12: false }).format(now).split(":").map(Number);
   return h * 60 + m >= opts.hour * 60 + opts.minute;
 }

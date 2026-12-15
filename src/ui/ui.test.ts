@@ -382,7 +382,7 @@ describe("AI spend", () => {
 });
 
 describe("overview health", () => {
-  it("everything fine: green banner, six tiles, six modules", () => {
+  it("everything fine: green banner, six tiles, seven modules", () => {
     const c = ctx();
     addJob(c, "heartbeat", "*/5 * * * *", { last: ago(2 * MIN), next: ahead(3 * MIN) });
     const vm = buildOverview(c);
@@ -390,7 +390,7 @@ describe("overview health", () => {
     assert.equal(vm.health.state, "ok");
     assert.match(html, /Everything is running/);
     assert.equal(vm.tiles.length, 6);
-    assert.deepEqual(vm.modules.map((m) => m.key), ["expenses", "gmail", "spotify", "telegram", "plans", "beeper"]);
+    assert.deepEqual(vm.modules.map((m) => m.key), ["gym", "expenses", "gmail", "spotify", "telegram", "plans", "beeper"]);
   });
   it("a problem names itself, links to its page, and counts", () => {
     const c = ctx({ flags: { spotifyConnected: false, gmailConnected: false } });

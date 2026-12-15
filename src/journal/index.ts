@@ -9,6 +9,7 @@ import { config } from "../config";
 import { db } from "../db";
 import { notify } from "../telegram";
 import { createEleven } from "./eleven";
+import { trainingLine } from "../hevy/store";
 import { createJournal, createSessions } from "./journal";
 import { createJournalApps } from "./routes";
 
@@ -22,6 +23,7 @@ const summariser = config.AI_GATEWAY_API_KEY ? createGateway({ apiKey: config.AI
 
 export const journal = createJournal({
   dir: JOURNAL_DIR,
+  training: () => trainingLine(db, new Date()),
   ask: summariser
     ? async (system, user) => {
         const turn = await summariser([{ role: "system", content: system }, { role: "user", content: user }], []);

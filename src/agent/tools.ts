@@ -20,6 +20,8 @@ import { currentPosition } from "../location/store";
 import type { WebSearch } from "./web";
 import type { AcQueue } from "../fridge/ac-queue";
 import { AiCapError } from "../ai/llm";
+import { addCallback } from "../callback/store";
+import { workoutsText } from "../hevy/store";
 import { ToolNote, type AgentTool, type ToolContext } from "./types";
 
 // The tools the assistant has, for Telegram and for phone calls. Free tools only read (and close the garage). Everything that does
@@ -359,6 +361,36 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
       },
     );
   }
+
+  // ---- ring him back later
+  tools.push({
+    name: "call_me_back",
+    description: "Promise to phone him back. Use it when he says 'do this and get back to me', 'call me back in half an hour' or 'remind me later'. task: the work to do first, in a full sentence with everything needed (research, a search, a route); leave it out for a plain reminder. note: for a plain reminder, what to tell him. minutes: the earliest he wants the call (0 = as soon as the work is done). If he does not pick up, the answer goes to Telegram. Afterwards say a short goodbye to him (on a call, then hang up).",
+    schema: z.object({ task: z.string().max(800).optional(), note: z.string().max(600).optional(), minutes: z.number().min(0).max(1440).optional() }),
+    gate: "free",
+    working: "Noting that down.",
+    run: async (a: { task?: string; note?: string; minutes?: number }, ctx) => {
+      if (!a.task?.trim() && !a.note?.trim()) throw new ToolNote("Say what the call back is for.");
+      try {
+        addCallback(deps.db, { task: a.task?.trim(), note: a.note?.trim(), minutes: a.minutes }, ctx.now);
+      } catch (err) {
+        throw new ToolNote((err as Error).message);
+      }
+      return a.task?.trim()
+        ? `Noted. I will work on it now and ring him${a.minutes ? ` in about ${a.minutes} minutes or when it is done, whichever is later` : " when it is done"}. If he does not pick up, I will send it on Telegram.`
+        : `Noted. I will ring him in about ${a.minutes ?? 0} minutes. If he does not pick up, I will send it on Telegram.`;
+    },
+  });
+
+  // ---- his training, from the Hevy copy
+  tools.push({
+    name: "workouts",
+    description: "What he has trained lately (from Hevy): when he last went, how many days this week, and the last few workouts with their exercises and weights. Use it for 'did I train', 'what did I lift' and similar.",
+    schema: z.object({}),
+    gate: "free",
+    working: "Checking your workouts.",
+    run: async (_a, ctx) => workoutsText(deps.db, ctx.now),
+  });
 
   // ---- where the phone last said it was
   tools.push({

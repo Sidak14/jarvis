@@ -9,6 +9,8 @@ import { registerPlans } from "./jobs/plans";
 import { registerTelegram, startTelegramBot } from "./jobs/telegram";
 import { registerVoice } from "./jobs/voice";
 import { registerJournal } from "./jobs/journal";
+import { registerHevy } from "./jobs/hevy";
+import { registerCallbacks } from "./jobs/callback";
 import { registerChats } from "./jobs/chats";
 import { registerBackup } from "./jobs/backup";
 import { registerHeartbeat } from "./jobs/heartbeat";
@@ -26,6 +28,8 @@ registerTelegram();
 registerPlans();
 registerVoice();
 registerJournal();
+registerHevy();
+registerCallbacks();
 registerChats();
 registerBackup();
 

@@ -105,11 +105,13 @@ describe("journal sessions", () => {
 
 describe("the reminder time", () => {
   it("is due from the set time, once, and not if he has already journaled", () => {
-    const o = { hour: 21, minute: 30, journaled: false, alreadyNudged: false };
+    const o = { hour: 21, minute: 30, journaled: false, alreadyNudged: false, atHome: true };
     assert.equal(nudgeDue(new Date("2026-12-15T10:20:00Z"), o), false); // 21:20
     assert.equal(nudgeDue(new Date("2026-12-15T10:30:00Z"), o), true); // 21:30
     assert.equal(nudgeDue(new Date("2026-12-15T10:30:00Z"), { ...o, journaled: true }), false);
     assert.equal(nudgeDue(new Date("2026-12-15T10:30:00Z"), { ...o, alreadyNudged: true }), false);
+    assert.equal(nudgeDue(new Date("2026-12-15T10:30:00Z"), { ...o, atHome: false }), false, "waits until he is home");
+    assert.equal(nudgeDue(new Date("2026-12-15T12:00:00Z"), o), true, "home later in the evening");
   });
 });
 

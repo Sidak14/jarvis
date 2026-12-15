@@ -9,6 +9,7 @@ import { setCallEndedHandler, savedAssistantId } from "../voice/routes";
 import { readGarage } from "../voice/tools/garage";
 import { entities, toolDeps } from "../voice/wiring";
 import { vapiCalls } from "../voice/vapi-api";
+import { callbackCallEnded } from "./callback";
 
 // The voice watchdog: every 5 minutes look at the garage (in case Home Assistant's webhook was missed) and retry the phone
 // call when the rules allow. Quiet when there is nothing to do.
@@ -16,11 +17,15 @@ import { vapiCalls } from "../voice/vapi-api";
 export const VOICE_JOB = "voice-alerts";
 const VOICE_CRON = "*/5 * * * *";
 
+/** Places phone calls through Vapi, or null when Vapi is not set up. */
+export function makePlacer() {
+  return config.VAPI_API_KEY && config.VAPI_PHONE_NUMBER_ID && config.VOICE_ENABLED
+    ? vapiCalls({ apiKey: config.VAPI_API_KEY, phoneNumberId: config.VAPI_PHONE_NUMBER_ID, assistantId: savedAssistantId, maxSeconds: settings.num("voice.alert_call_max_seconds") })
+    : null;
+}
+
 function alertDeps(): AlertDeps {
-  const placer =
-    config.VAPI_API_KEY && config.VAPI_PHONE_NUMBER_ID
-      ? vapiCalls({ apiKey: config.VAPI_API_KEY, phoneNumberId: config.VAPI_PHONE_NUMBER_ID, assistantId: savedAssistantId, maxSeconds: settings.num("voice.alert_call_max_seconds") })
-      : null;
+  const placer = makePlacer();
   return {
     db,
     now: () => new Date(),
@@ -40,7 +45,10 @@ function alertDeps(): AlertDeps {
 export const checkAlerts = () => runAlerts(alertDeps());
 
 export function registerVoice(): void {
-  setCallEndedHandler((call) => handleCallEnded({ db, notify, now: () => new Date() }, call));
+  setCallEndedHandler((call) => {
+    handleCallEnded({ db, notify, now: () => new Date() }, call);
+    callbackCallEnded(call);
+  });
   registerJob(
     VOICE_JOB,
     VOICE_CRON,
