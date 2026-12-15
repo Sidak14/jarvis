@@ -158,7 +158,7 @@ export function createEngine(deps: EngineDeps) {
   }
 
   /** One owner message in, the words to say or send out. `onWorking` is called once if tools are about to take a moment. */
-  async function respond(c: Conversation, text: string, channel: Channel, onProgress?: (text: string) => void, extra?: string): Promise<string> {
+  async function respond(c: Conversation, text: string, channel: Channel, onProgress?: (text: string) => void, extra?: string, onText?: (delta: string) => void): Promise<string> {
     const ctx: ToolContext = { now: now(), channel, callId: c.callId, say: onProgress };
     c.touched = now().getTime();
 
@@ -169,7 +169,7 @@ export function createEngine(deps: EngineDeps) {
     const turnStart = messages.length - 1; // the owner's message
     const alreadySaid = new Set<string>();
     for (let step = 0; step < MAX_STEPS; step++) {
-      const turn = await deps.gateway(messages, specs);
+      const turn = await deps.gateway(messages, specs, onText);
       if (turn.toolCalls.length === 0) {
         const said = (turn.content ?? "").trim() || "Sorry, I didn't get that.";
         rememberTurn(c, [...messages.slice(turnStart), { role: "assistant", content: said }]);

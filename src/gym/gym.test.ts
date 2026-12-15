@@ -143,7 +143,7 @@ describe("gym challenge", () => {
     workout(db, ids[1], "2026-12-02");
     const html = gymPage(db, DEC5, "/gym-challenge/abc");
     assert.match(html, /Leaderboard/);
-    assert.match(html, /Forfeit zone/);
+    assert.match(html, /forfeit zone/);
     assert.match(html, /There is a forfeit|fewest workouts/);
     assert.ok(!html.includes("<script>x</script>"));
     assert.ok(html.includes("&lt;script&gt;x"));
@@ -227,8 +227,8 @@ describe("the clown rule (Saju and Nav)", () => {
     assert.match(html, /Nav 🤡/);
     assert.doesNotMatch(html, /Rijul 🤡/);
     assert.doesNotMatch(html, /class="tag clown"/, "no highlight behind it");
-    assert.match(html, /<span class="rk">01<\/span>/, "Rijul is first and keeps his number");
-    assert.equal((html.match(/<span class="rk">🤡<\/span>/g) ?? []).length, 2, "Saju and Nav show a clown in the rank slot");
+    assert.match(html, /<span class="rank">🥇<\/span>/, "Rijul is first and keeps his medal");
+    assert.equal((html.match(/<span class="rank">🤡<\/span>/g) ?? []).length, 2, "Saju and Nav show a clown in the rank slot");
   });
 });
 
@@ -292,17 +292,17 @@ describe("the clown rule, round two", () => {
     assert.equal(isFlagged(db, "203.0.113.10"), false);
     assert.equal(db.prepare(`SELECT count(*) AS n FROM gym_flagged`).get()?.valueOf() !== undefined, true);
   });
-  it("tells the page when the visitor is marked, and has the shake pop-up and the new layout", () => {
+  it("tells the page when the visitor is marked, and has the new layout", () => {
     const db = fresh();
     member(db, "Saju");
     const plain = gymPage(db, DEC5, "/g");
     const marked = gymPage(db, DEC5, "/g", true);
     assert.ok(plain.includes("var FLAGGED = false;") && marked.includes("var FLAGGED = true;"));
-    assert.ok(marked.includes("I'll disable this for 20 seconds if you jerk your phone really hard"));
-    assert.match(marked, /Crew training log/);
+    assert.ok(!marked.includes("jerk your phone") && !marked.includes("devicemotion"), "the shake pop-up is gone");
+    assert.match(marked, /Gym Challenge 🏋️/);
+    assert.doesNotMatch(marked, /id="log" class="tab"|href="#log"/, "no Log tab");
     assert.match(marked, /id="logm"/);
     assert.doesNotMatch(marked, /href="#log"/, "there is no separate Log tab any more");
-    assert.match(marked, /pressing|presses >= 20/);
   });
   it("clears what was typed when one of them is chosen from the dropdown", () => {
     const html = gymPage(fresh(), DEC5, "/g");

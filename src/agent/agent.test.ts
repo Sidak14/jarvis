@@ -261,6 +261,26 @@ describe("model gateway", () => {
     assert.equal(sent.model, "anthropic/claude-haiku-5.5");
     assert.deepEqual(turn.toolCalls.map((t) => [t.name, t.args]), [["look", { what: "x" }], ["bad", null]]);
   });
+  it("streams the answer piece by piece, and puts a streamed tool call back together", async () => {
+    const sse = (o: object) => `data: ${JSON.stringify(o)}\n\n`;
+    const body = [
+      sse({ choices: [{ delta: { content: "Hello " } }] }),
+      sse({ choices: [{ delta: { content: "there." } }] }),
+      sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "look", arguments: '{"wh' } }] } }] }),
+      sse({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'at":"x"}' } }] } }] }),
+      sse({ usage: { prompt_tokens: 7, completion_tokens: 3 }, choices: [] }),
+      "data: [DONE]\n\n",
+    ].join("");
+    let sent: { stream?: boolean } = {};
+    const d = db();
+    const gw = createGateway({ apiKey: "k", db: d, feature: "t", fetchFn: (async (_u: string, init: RequestInit) => { sent = JSON.parse(String(init.body)); return new Response(body); }) as typeof fetch });
+    const pieces: string[] = [];
+    const turn = await gw([{ role: "user", content: "hi" }], [], (t) => pieces.push(t));
+    assert.equal(sent.stream, true);
+    assert.deepEqual(pieces, ["Hello ", "there."]);
+    assert.equal(turn.content, "Hello there.");
+    assert.deepEqual(turn.toolCalls.map((t) => [t.id, t.name, t.args]), [["c1", "look", { what: "x" }]]);
+  });
 });
 
 // ---- the chat window

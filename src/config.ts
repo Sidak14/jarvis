@@ -128,6 +128,12 @@ const schema = z.object({
   VAPI_WEBHOOK_SECRET: z.string().min(32, "must be at least 32 characters").optional(),
   /** Optional: id of a Bearer-token credential made in the Vapi dashboard. Without it the secret is sent as a header Vapi stores. */
   VAPI_CREDENTIAL_ID: z.string().min(5).optional(),
+  /** The voice journal: the secret in its page address (at least 32 characters). */
+  JOURNAL_TOKEN: z.string().min(32, "must be at least 32 characters").optional(),
+  /** ElevenLabs: the journal page's speech-to-text and voice. Server only; the browser never sees it. */
+  ELEVENLABS_API_KEY: z.string().min(10).optional(),
+  ELEVENLABS_VOICE_ID: z.string().min(5).default("JBFqnCBsd6RMkjVDRZzb"),
+  ELEVENLABS_MODEL: z.string().min(3).default("eleven_flash_v2_5"),
   /** My phone number, E.164 (+614...). The only number Jarvis will talk to (and call). */
   OWNER_PHONE: z.string().regex(/^\+\d{8,15}$/, "must look like +61405123456").optional(),
   /** The words that unlock opening the garage by voice ("open sesame"). Plain text; without it voice can never open the door. */
@@ -187,6 +193,8 @@ export function redactedConfig(): Record<string, string | number | boolean | und
     TELEGRAM_BOT_TOKEN: config.TELEGRAM_BOT_TOKEN ? "***" : undefined,
     TELEGRAM_OWNER_ID: config.TELEGRAM_OWNER_ID ? "***" : undefined,
     HA_TOKEN: config.HA_TOKEN ? "***" : undefined,
+    JOURNAL_TOKEN: config.JOURNAL_TOKEN ? "***" : undefined,
+    ELEVENLABS_API_KEY: config.ELEVENLABS_API_KEY ? "***" : undefined,
     MAIL_APP_PASSWORD: config.MAIL_APP_PASSWORD ? "***" : undefined,
     VAPI_API_KEY: config.VAPI_API_KEY ? "***" : undefined,
     VAPI_WEBHOOK_SECRET: config.VAPI_WEBHOOK_SECRET ? "***" : undefined,

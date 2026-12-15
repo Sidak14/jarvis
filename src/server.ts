@@ -8,6 +8,7 @@ import { registerGmailExpenses } from "./jobs/gmail-expenses";
 import { registerPlans } from "./jobs/plans";
 import { registerTelegram, startTelegramBot } from "./jobs/telegram";
 import { registerVoice } from "./jobs/voice";
+import { registerJournal } from "./jobs/journal";
 import { registerChats } from "./jobs/chats";
 import { registerBackup } from "./jobs/backup";
 import { registerHeartbeat } from "./jobs/heartbeat";
@@ -24,6 +25,7 @@ registerGmailExpenses();
 registerTelegram();
 registerPlans();
 registerVoice();
+registerJournal();
 registerChats();
 registerBackup();
 

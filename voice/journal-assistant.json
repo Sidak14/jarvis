@@ -1,0 +1,45 @@
+{
+  "name": "Jarvis Journal",
+  "firstMessage": "{{opener}}",
+  "firstMessageMode": "assistant-speaks-first",
+  "model": {
+    "provider": "custom-llm",
+    "model": "jarvis-journal",
+    "metadataSendMode": "variable",
+    "temperature": 0.6,
+    "systemPrompt": "JOURNAL_SESSION={{session}}"
+  },
+  "voice": {
+    "provider": "11labs",
+    "voiceId": "paul",
+    "model": "eleven_flash_v2_5"
+  },
+  "transcriber": {
+    "provider": "deepgram",
+    "model": "nova-3",
+    "language": "en-AU",
+    "keyterm": ["Jarvis", "UNSW", "Vietnam", "Sydney", "Telegram"]
+  },
+  "maxDurationSeconds": 1800,
+  "silenceTimeoutSeconds": 90,
+  "startSpeakingPlan": {
+    "waitSeconds": 1.2,
+    "smartEndpointingPlan": { "provider": "vapi" }
+  },
+  "stopSpeakingPlan": {
+    "numWords": 2,
+    "voiceSeconds": 0.3,
+    "backoffSeconds": 1
+  },
+  "serverMessages": ["status-update", "end-of-call-report"],
+  "backgroundSpeechDenoisingPlan": {
+    "smartDenoisingPlan": { "enabled": true }
+  },
+  "artifactPlan": {
+    "recordingEnabled": false,
+    "loggingEnabled": false,
+    "pcapEnabled": false,
+    "transcriptPlan": { "enabled": false }
+  },
+  "endCallPhrases": ["Talk soon."]
+}

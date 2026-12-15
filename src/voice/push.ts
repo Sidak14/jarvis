@@ -11,7 +11,7 @@ const API = "https://api.vapi.ai";
 const IDS_FILE = path.join(ROOT, "voice", ".vapi-ids.json");
 const dry = process.argv.includes("--dry");
 
-function readIds(): { assistantId?: string; llmCredentialId?: string } {
+function readIds(): { assistantId?: string; llmCredentialId?: string; journalAssistantId?: string } {
   try {
     return JSON.parse(fs.readFileSync(IDS_FILE, "utf8"));
   } catch {
@@ -45,6 +45,19 @@ export function buildAssistant(llmCredentialId?: string): Record<string, unknown
   };
 }
 
+/** The voice journal's assistant (voice/journal-assistant.json): the same idea, but it talks to <host>/bypass/journal-voice and has no house tools. */
+export function buildJournalAssistant(llmCredentialId?: string): Record<string, unknown> {
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, "voice", "journal-assistant.json"), "utf8")) as Record<string, unknown> & { model: Record<string, unknown> };
+  const url = `https://${config.PUBLIC_HOST}/bypass/journal-voice`;
+  const { systemPrompt, ...model } = base.model as { systemPrompt: string } & Record<string, unknown>;
+  return {
+    ...base,
+    model: { ...model, url: `${url}/llm`, messages: [{ role: "system", content: systemPrompt }] },
+    ...(llmCredentialId ? { credentialIds: [llmCredentialId] } : {}),
+    server: { url: `${url}/events`, timeoutSeconds: 10, ...serverAuth() },
+  };
+}
+
 async function vapi(method: string, route: string, body?: unknown): Promise<Record<string, unknown>> {
   const res = await fetch(`${API}${route}`, {
     method,
@@ -73,6 +86,7 @@ async function main(): Promise<void> {
   const assistant = buildAssistant(credentialId ?? (dry ? "(credential id)" : undefined));
   if (dry) {
     console.log(JSON.stringify(hide(assistant), null, 2));
+    console.log(JSON.stringify(hide(buildJournalAssistant(credentialId ?? "(credential id)")), null, 2));
     return;
   }
   if (!config.VAPI_API_KEY) throw new Error("VAPI_API_KEY is not set in .env");
@@ -88,6 +102,19 @@ async function main(): Promise<void> {
     assistantId = String(created.id);
     fs.writeFileSync(IDS_FILE, JSON.stringify({ ...ids, assistantId }, null, 2) + "\n", { mode: 0o600 });
     console.log(`created assistant ${assistantId}`);
+  }
+
+  // The voice journal assistant (browser calls only; it has no phone number).
+  const journal = buildJournalAssistant(credentialId);
+  let journalId = readIds().journalAssistantId;
+  if (journalId) {
+    await vapi("PATCH", `/assistant/${journalId}`, journal);
+    console.log(`updated journal assistant ${journalId}`);
+  } else {
+    const created = await vapi("POST", "/assistant", journal);
+    journalId = String(created.id);
+    fs.writeFileSync(IDS_FILE, JSON.stringify({ ...readIds(), journalAssistantId: journalId }, null, 2) + "\n", { mode: 0o600 });
+    console.log(`created journal assistant ${journalId}`);
   }
 
   // Inbound calls: no fixed assistant on the number, so Vapi asks Jarvis "who is calling?" (assistant-request) and Jarvis

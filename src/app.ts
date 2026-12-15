@@ -8,10 +8,10 @@ import { isHomeNetworkRequest } from "./fridge/access";
 import { gymRoutes } from "./gym/routes";
 import { homeRoutes } from "./fridge/routes";
 import { gmailRoutes } from "./gmail/routes";
-import { invitesRoutes } from "./invites/routes";
 import { mailer } from "./mail";
 import { haWebhookRoutes } from "./jobs/voice";
 import { voiceRoutes } from "./voice/routes";
+import { journalApps } from "./journal";
 import { calendarRoutes, plansRoutes } from "./plans/routes";
 import { triggerJob } from "./runner";
 import { spotifyRoutes } from "./spotify/routes";
@@ -37,7 +37,8 @@ export const app = new Hono();
 // Minimal request log: method, path, status. Never headers, bodies or config.
 app.use("*", async (c, next) => {
   await next();
-  console.log(`[http] ${c.req.method} ${new URL(c.req.url).pathname} ${c.res.status}`);
+  // The journal page keeps its secret in the address: never write it to the log.
+  console.log(`[http] ${c.req.method} ${new URL(c.req.url).pathname.replace(/^(\/bypass\/journal\/)[^/]+/, "$1…")} ${c.res.status}`);
 });
 
 // Jarvis also listens on the home network (for the fridge). A device there can reach /dashboard and nothing else.
@@ -54,6 +55,10 @@ app.route("/webhook/ha", haWebhookRoutes);
 app.route("/webhook/voice", voiceRoutes);
 app.route("/bypass/voice", voiceRoutes);
 app.route("/voice", voiceRoutes); // old address: remove once Vapi calls /bypass/voice
+
+// The voice journal: the page (secret address) and the routes Vapi calls (see journal/routes.ts).
+app.route("/bypass/journal", journalApps.page);
+app.route("/bypass/journal-voice", journalApps.voice);
 
 app.get("/bypass/health", (c) => c.json({ ok: true }));
 app.get("/health", (c) => c.json({ ok: true })); // old address
@@ -76,8 +81,6 @@ app.route("/bypass/gym-challenge", gymRoutes);
 // Old address, so links friends already have still work.
 app.get("/gym-challenge", (c) => c.redirect("/bypass/gym-challenge"));
 app.get("/gym-challenge/", (c) => c.redirect("/bypass/gym-challenge"));
-// A temporary guest list (its own page, not part of the dashboard).
-app.route("/invites", invitesRoutes);
 // The birthday photo timeline, for friends: behind its own shared password (media lives in data/timeline/).
 app.route("/bypass/timeline", timelineRoutes);
 app.get("/timeline", (c) => c.redirect("/bypass/timeline"));

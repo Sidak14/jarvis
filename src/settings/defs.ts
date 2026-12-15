@@ -77,6 +77,9 @@ export const DEFS: Record<string, Def> = {
   "voice.max_calls_per_day": num("voice", "Alert calls a day", "For each kind of alert.", 3, 1, 50, { int: true }),
   "voice.quiet_from_hour": num("voice", "Quiet hours start", "Non-urgent calls wait. The garage alert is urgent and ignores this.", 23, 0, 23, { unit: "o'clock", int: true }),
   "voice.quiet_until_hour": num("voice", "Quiet hours end", "", 7, 0, 23, { unit: "o'clock", int: true }),
+  "journal.nudge_enabled": { group: "voice", type: "bool", label: "Nightly journal reminder", help: "A Telegram message with the link, if you have not journaled yet that day.", default: true },
+  "journal.nudge_hour": num("voice", "Journal reminder: hour", "Sydney time, 24-hour.", 21, 0, 23, { unit: "o'clock", int: true }),
+  "journal.nudge_minute": num("voice", "Journal reminder: minute", "", 30, 0, 59, { unit: "minutes", int: true }),
   "voice.alert_call_max_seconds": num("voice", "Longest alert call", "", 180, 30, 1800, { unit: "seconds", int: true }),
 
   // ---- Home Assistant

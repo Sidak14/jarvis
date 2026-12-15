@@ -59,7 +59,7 @@ const chunkOf = (delta: object, finish: string | null) =>
   `data: ${JSON.stringify({ id: "chatcmpl-jarvis", created: Math.floor(Date.now() / 1000), model: "jarvis", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 export const sse = (text: string) => chunkOf({ role: "assistant", content: text }, null);
 export const sseEnd = () => chunkOf({}, "stop") + "data: [DONE]\n\n";
-function reply(c: import("hono").Context, text: string, stream: boolean): Response {
+export function reply(c: import("hono").Context, text: string, stream: boolean): Response {
   if (!stream) return c.json({ id: "chatcmpl-jarvis", created: Math.floor(Date.now() / 1000), model: "jarvis", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
   return new Response(sse(text) + sseEnd(), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
 }

@@ -27,11 +27,12 @@ export interface ModelTurn {
   content: string | null;
   toolCalls: ToolCall[];
 }
-export type Gateway = (messages: ChatMessage[], tools: ToolSpec[]) => Promise<ModelTurn>;
+/** `onText` (optional) is given each piece of the answer's text as it is written, so a caller can start speaking before the model has finished. */
+export type Gateway = (messages: ChatMessage[], tools: ToolSpec[], onText?: (delta: string) => void) => Promise<ModelTurn>;
 
 export function createGateway(opts: { apiKey: string; db: Database.Database; fetchFn?: typeof fetch; feature: string; maxTokens?: number }): Gateway {
   const { apiKey, db, fetchFn = fetch, feature } = opts;
-  return async (messages, tools) => {
+  return async (messages, tools, onText) => {
     const capReason = aiCapReason(db);
     if (capReason) throw new AiCapError(capReason);
     const tokens = { inputTokens: 0, outputTokens: 0 };
@@ -44,6 +45,7 @@ export function createGateway(opts: { apiKey: string; db: Database.Database; fet
           body: JSON.stringify({
             model: AI_MODEL,
             max_tokens: opts.maxTokens ?? 1200,
+            ...(onText ? { stream: true, stream_options: { include_usage: true } } : {}),
             messages,
             ...(tools.length ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
           }),
@@ -51,6 +53,62 @@ export function createGateway(opts: { apiKey: string; db: Database.Database; fet
         });
       } catch (err) {
         throw new LlmError(`AI Gateway request failed (${(err as Error).name})`);
+      }
+      if (onText && res.ok && res.body) {
+        // Streaming: server-sent events, each a small piece of the answer (and, for a tool call, pieces of its name and arguments).
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        let content = "";
+        const calls = new Map<number, { id: string; name: string; args: string }>();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (value) buf += dec.decode(value, { stream: !done });
+          const lines = buf.split("\n");
+          buf = done ? "" : (lines.pop() ?? "");
+          for (const raw of lines) {
+            const line = raw.trim();
+            if (!line.startsWith("data:")) continue;
+            const data = line.slice(5).trim();
+            if (!data || data === "[DONE]") continue;
+            let chunk: { choices?: { delta?: { content?: unknown; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+            try {
+              chunk = JSON.parse(data);
+            } catch {
+              continue;
+            }
+            if (chunk.usage) {
+              tokens.inputTokens = chunk.usage.prompt_tokens ?? tokens.inputTokens;
+              tokens.outputTokens = chunk.usage.completion_tokens ?? tokens.outputTokens;
+            }
+            const delta = chunk.choices?.[0]?.delta;
+            if (typeof delta?.content === "string" && delta.content) {
+              content += delta.content;
+              onText(delta.content);
+            }
+            for (const tc of delta?.tool_calls ?? []) {
+              const at = tc.index ?? 0;
+              const cur = calls.get(at) ?? { id: "", name: "", args: "" };
+              if (tc.id) cur.id = tc.id;
+              if (tc.function?.name) cur.name += tc.function.name;
+              if (tc.function?.arguments) cur.args += tc.function.arguments;
+              calls.set(at, cur);
+            }
+          }
+          if (done) break;
+        }
+        const toolCalls: ToolCall[] = [];
+        for (const c of [...calls.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1])) {
+          if (!c.id || !c.name) continue;
+          let args: unknown = null;
+          try {
+            args = JSON.parse(c.args || "{}");
+          } catch {
+            /* stays null */
+          }
+          toolCalls.push({ id: c.id, name: c.name, args, raw: c.args || "{}" });
+        }
+        return { content: content || null, toolCalls };
       }
       const json = (await res.json().catch(() => ({}))) as {
         choices?: { message?: { content?: unknown; tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[] } }[];
