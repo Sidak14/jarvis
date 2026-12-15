@@ -86,11 +86,11 @@ export function fire(db: Database.Database, trigger: string, now: Date): number 
 }
 
 /** Promise a call back. `task` is work to do first (may be empty); `note` is what to say if there is no task; `minutes` is the earliest time to ring. */
-export function addCallback(db: Database.Database, opts: { task?: string; note?: string; minutes?: number }, now: Date): number {
+export function addCallback(db: Database.Database, opts: { task?: string; note?: string; minutes?: number; at?: Date }, now: Date): number {
   const open = (db.prepare(`SELECT count(*) c FROM callbacks WHERE status != 'done'`).get() as { c: number }).c;
   if (open >= MAX_OPEN) throw new Error("too many call-backs are already waiting");
   const minutes = Math.min(Math.max(opts.minutes ?? 0, 0), 24 * 60);
-  const due = new Date(now.getTime() + minutes * 60_000).toISOString();
+  const due = (opts.at ?? new Date(now.getTime() + minutes * 60_000)).toISOString();
   const r = db.prepare(`INSERT INTO callbacks (created_at, task, note, due_at, updated_at) VALUES (?, ?, ?, ?, ?)`).run(now.toISOString(), (opts.task ?? "").slice(0, 800), (opts.note ?? "").slice(0, 600), due, now.toISOString());
   return Number(r.lastInsertRowid);
 }
@@ -113,4 +113,23 @@ export function quietNow(now: Date): boolean {
 export function spokenText(cb: Callback): string {
   const text = cb.task ? `He asked you earlier: "${cb.task}". Your answer: ${cb.result ?? "(none)"}` : cb.note || "He asked you to call him back.";
   return text.replace(/\s+/g, " ").slice(0, 1100);
+}
+
+/** The promises still open, in plain words (for "what call-backs do I have?"). */
+export function openCallbacks(db: Database.Database): Callback[] {
+  return db.prepare(`SELECT * FROM callbacks WHERE status != 'done' ORDER BY id`).all() as Callback[];
+}
+
+const eventWords = (key: string | null) => Object.values(EVENTS).find((e) => e.key === key)?.words ?? key ?? "";
+const sydneyWhen = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", weekday: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
+
+export function describeCallback(cb: Callback): string {
+  const what = (cb.task || cb.note).replace(/\s+/g, " ").slice(0, 100);
+  const when = cb.status === "armed" ? `waiting until ${eventWords(cb.trigger_key)}${cb.arm_from && Date.parse(cb.arm_from) > Date.now() ? ` (not before ${sydneyWhen(cb.arm_from)})` : ""}${cb.after_min ? `, then ${cb.after_min} min later` : ""}` : cb.status === "working" ? "being worked on" : cb.status === "calling" ? "ringing now" : `due ${sydneyWhen(cb.due_at)}`;
+  return `#${cb.id}: ${what} (${when})`;
+}
+
+/** Cancel one open call-back. Returns false if it does not exist or is already finished. */
+export function cancelCallback(db: Database.Database, id: number, now: Date): boolean {
+  return db.prepare(`UPDATE callbacks SET status = 'done', updated_at = ? WHERE id = ? AND status IN ('armed', 'waiting', 'ready')`).run(now.toISOString(), id).changes > 0;
 }

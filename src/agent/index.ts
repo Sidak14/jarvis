@@ -44,6 +44,7 @@ const tools = buildAgentTools({
   ownEmail: profileEmail,
   profileLine,
   db,
+  notify: (text) => notify(text),
 });
 
 const engine = config.AI_GATEWAY_API_KEY

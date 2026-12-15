@@ -46,7 +46,7 @@ const sendNotes: AgentTool = {
   },
 };
 
-const tools: AgentTool[] = [...assistantTools.filter((t) => t.name === "web_search"), sendNotes];
+const tools: AgentTool[] = [...assistantTools.filter((t) => ["web_search", "friend_note", "friend_lookup", "friend_remind", "friend_forget"].includes(t.name)), sendNotes];
 
 const engine = gateway
   ? createEngine({

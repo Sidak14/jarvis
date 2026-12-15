@@ -20,7 +20,9 @@ import { currentPosition } from "../location/store";
 import type { WebSearch } from "./web";
 import type { AcQueue } from "../fridge/ac-queue";
 import { AiCapError } from "../ai/llm";
-import { addCallback, armOnEvent, EVENTS } from "../callback/store";
+import { addCallback, armOnEvent, cancelCallback, describeCallback, EVENTS, openCallbacks, setStatus } from "../callback/store";
+import { runAgent, type RunAgent } from "../agentic/run";
+import { addNote, deleteNote, getNote, KINDS, lookup, morningOf, sydneyDay, type Kind } from "../friends/store";
 import { workoutsText } from "../hevy/store";
 import { ToolNote, type AgentTool, type ToolContext } from "./types";
 
@@ -47,6 +49,10 @@ export interface AgentDeps {
   /** A line of data/profile.md ("home", "work"), or undefined. */
   profileLine: (key: string) => string | undefined;
   db: Database.Database;
+  /** Starts a Claude Code job with every permission (agentic/run.ts); replaced in tests. */
+  agentRun?: RunAgent;
+  /** Sends a Telegram message to the owner. */
+  notify?: (text: string) => void;
   /** How old a phone position may be and still be used for "here" (minutes). */
   positionMaxMinutes?: number;
 }
@@ -365,22 +371,29 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   // ---- ring him back later
   tools.push({
     name: "call_me_back",
-    description: "Promise to phone him back. Use it when he says 'do this and get back to me', 'call me back in half an hour' or 'remind me later'. task: the work to do first, in a full sentence with everything needed (research, a search, a route); leave it out for a plain reminder. note: for a plain reminder, what to tell him. minutes: the earliest he wants the call (0 = as soon as the work is done); with `when` it is the delay after the event. when: wait for an event instead of a time ('call me when I'm driving again' = driving, 'when I get to work' = arrive_work, 'when Mum gets home' = mom_arrives_home...); within_hours: how long to wait for it (default 24). If he does not pick up, the answer goes to Telegram. Afterwards say a short goodbye to him (on a call, then hang up).",
+    description: "Promise to phone him back. Use it when he says 'do this and get back to me', 'call me back in half an hour' or 'remind me later'. task: the work to do first, in a full sentence with everything needed (research, a search, a route); leave it out for a plain reminder. note: for a plain reminder, what to tell him. minutes: the earliest he wants the call (0 = as soon as the work is done); with `when` it is the delay after the event. not_before: a time of day like 17:00 (Sydney) for an event call-back, when he says 'after 5pm' or 'not at lunch'; when: wait for an event instead of a time ('call me when I'm driving again' = driving, 'when I get to work' = arrive_work, 'when Mum gets home' = mom_arrives_home...); within_hours: how long to wait for it (default 24). If he does not pick up, the answer goes to Telegram. Afterwards say a short goodbye to him (on a call, then hang up).",
     schema: z.object({
       task: z.string().max(800).optional(),
       note: z.string().max(600).optional(),
       minutes: z.number().min(0).max(1440).optional(),
       when: z.enum(Object.keys(EVENTS) as [string, ...string[]]).optional(),
       within_hours: z.number().min(1).max(72).optional(),
+      not_before: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),
     }),
     gate: "free",
     working: "Noting that down.",
-    run: async (a: { task?: string; note?: string; minutes?: number; when?: string; within_hours?: number }, ctx) => {
+    run: async (a: { task?: string; note?: string; minutes?: number; when?: string; within_hours?: number; not_before?: string }, ctx) => {
       if (!a.task?.trim() && !a.note?.trim()) throw new ToolNote("Say what the call back is for.");
       try {
         if (a.when) {
           const hours = a.within_hours ?? 24;
-          armOnEvent(deps.db, { task: a.task?.trim(), note: a.note?.trim() ?? "", trigger: EVENTS[a.when].key, from: ctx.now, until: new Date(ctx.now.getTime() + hours * 3_600_000), afterMin: a.minutes ?? 0 }, ctx.now);
+          let from = ctx.now;
+          if (a.not_before) {
+            const [h, m] = a.not_before.split(":").map(Number);
+            const t = morningOf(sydneyDay(ctx.now), h, m);
+            if (t.getTime() > from.getTime()) from = t;
+          }
+          armOnEvent(deps.db, { task: a.task?.trim(), note: a.note?.trim() ?? "", trigger: EVENTS[a.when].key, from, until: new Date(Math.max(ctx.now.getTime(), from.getTime()) + hours * 3_600_000), afterMin: a.minutes ?? 0 }, ctx.now);
         } else addCallback(deps.db, { task: a.task?.trim(), note: a.note?.trim(), minutes: a.minutes }, ctx.now);
       } catch (err) {
         throw new ToolNote((err as Error).message);
@@ -391,6 +404,104 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
         : `Noted. I will ring him in about ${a.minutes ?? 0} minutes. If he does not pick up, I will send it on Telegram.`;
     },
   });
+
+  // ---- see and cancel the call-backs
+  tools.push(
+    {
+      name: "callbacks_list",
+      description: "The call-backs and reminders that are still waiting (with their numbers). Use it when he asks what you have lined up, or before cancelling one.",
+      schema: z.object({}),
+      gate: "free",
+      working: "Checking what I have lined up.",
+      run: async () => {
+        const open = openCallbacks(deps.db);
+        return open.length ? open.map(describeCallback).join("\n") : "Nothing is lined up.";
+      },
+    },
+    {
+      name: "callback_cancel",
+      description: "Cancel a waiting call-back or reminder by its number (from callbacks_list). Use it when he says to delete, cancel or drop one. To change one, cancel it and make a new one with call_me_back.",
+      schema: z.object({ id: z.number().int() }),
+      gate: "free",
+      working: "Cancelling that.",
+      run: async (a: { id: number }, ctx) => (cancelCallback(deps.db, a.id, ctx.now) ? `Cancelled #${a.id}.` : `There is no waiting call-back #${a.id}.`),
+    },
+  );
+
+  // ---- hands on the Mac (needs his yes on Telegram, the passphrase once on a call)
+  tools.push({
+    name: "computer",
+    description: "Hands on his Mac, the same as Claude Code in a terminal with every permission: run commands, read and write files, change Jarvis's own code, search and read the web, use his connected accounts (Gmail, Calendar, Drive, Notion, Hevy), install things, fix things. Use it for anything the other tools cannot do, and for any real job or research. task: the full instruction with every detail he gave. It answers within about 20 seconds if the job is short; a longer job keeps running and he is rung (or messaged on Telegram) with the result. Tell him what you started in one short sentence.",
+    schema: z.object({ task: z.string().min(3).max(3000) }),
+    gate: "confirm",
+    describe: ((a: { task: string }) => `do this on your Mac: ${a.task.slice(0, 140)}`) as never,
+    working: "On it.",
+    run: async (a: { task: string }, ctx) => {
+      const job = (deps.agentRun ?? runAgent)(a.task);
+      const deliver = (text: string, failed: boolean) => {
+        if (ctx.channel === "voice" && !failed) {
+          const id = addCallback(deps.db, { task: a.task }, new Date());
+          setStatus(deps.db, id, "ready", new Date(), { result: text });
+        } else deps.notify?.(`${failed ? "⚠️" : "✅"} ${a.task.slice(0, 80)}\n\n${text}`);
+      };
+      const quick = await Promise.race([job.then((t) => ({ text: t }), (e: Error) => ({ error: e.message })), new Promise<null>((r) => setTimeout(() => r(null), 18_000))]);
+      if (quick && "text" in quick) return quick.text.slice(0, 1800);
+      if (quick && "error" in quick) throw new ToolNote(`That failed: ${quick.error}`);
+      void job.then((t) => deliver(t, false), (e: Error) => deliver(`That failed: ${e.message}`, true));
+      return "It is still running. Tell him you will ring him (or message him on Telegram) with the result.";
+    },
+  });
+
+  // ---- his friends notebook (only what he tells you; works on every channel)
+  tools.push(
+    {
+      name: "friend_note",
+      description: "Save something about one of his friends in his private notebook: news they told him ('Sujid gets an update on Tuesday'), a fact (job, birthday, partner), something still open, or a promise he made. Use it whenever he tells you something a friend said or did that he may want to remember. friend: the first name. note: one plain sentence. kind: news (default), fact, loop (still open) or promise. date: YYYY-MM-DD if it happens on a day (work it out from today's date). Never save anything he did not tell you. After saving, confirm in a few words; if there is a date, ask once if he wants a call that morning, and if yes use friend_remind.",
+      schema: z.object({ friend: z.string().min(1).max(40), note: z.string().min(1).max(500), kind: z.enum(KINDS).optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+      gate: "free",
+      working: "Saving that.",
+      run: async (a: { friend: string; note: string; kind?: Kind; date?: string }, ctx) => {
+        const r = addNote(deps.db, { friend: a.friend, text: a.note, kind: a.kind, onDate: a.date ?? null }, ctx.now);
+        if (r.duplicate) return `Already saved (note #${r.note.id}).`;
+        return `Saved for ${r.note.friend}${r.created ? " (new friend added)" : ""}, note #${r.note.id}.${a.date ? ` It is dated ${a.date}: ask if he wants a call that morning (friend_remind with note_id ${r.note.id}).` : ""}`;
+      },
+    },
+    {
+      name: "friend_lookup",
+      description: "What he has saved about a friend (give the first name), or with no name a list of all his friends and what is coming up. Use it for 'what's going on with Sujid?', 'what did Nav tell me?', 'who do I need to catch up with?' and before he meets someone.",
+      schema: z.object({ friend: z.string().max(40).optional() }),
+      gate: "free",
+      working: "Looking in your notes.",
+      run: async (a: { friend?: string }, ctx) => lookup(deps.db, a.friend, ctx.now),
+    },
+    {
+      name: "friend_remind",
+      description: "Ring him at 9am Sydney on the date of a saved friend note (the note must have a date). Use it only after he says yes to a reminder. If he does not pick up, it goes to Telegram.",
+      schema: z.object({ note_id: z.number().int() }),
+      gate: "free",
+      working: "Setting the reminder.",
+      run: async (a: { note_id: number }, ctx) => {
+        const n = getNote(deps.db, a.note_id);
+        if (!n?.on_date) throw new ToolNote("That note has no date, so there is nothing to remind him about.");
+        const at = morningOf(n.on_date);
+        if (at.getTime() <= ctx.now.getTime()) throw new ToolNote("That morning has already passed.");
+        try {
+          addCallback(deps.db, { note: `Reminder about ${n.friend}: ${n.text}. That is today.`, at }, ctx.now);
+        } catch (err) {
+          throw new ToolNote((err as Error).message);
+        }
+        return `Done. I will ring him at 9am on ${n.on_date}.`;
+      },
+    },
+    {
+      name: "friend_forget",
+      description: "Delete one saved friend note by its number (shown by friend_lookup), when he says it was wrong or asks you to forget it.",
+      schema: z.object({ note_id: z.number().int() }),
+      gate: "confirm",
+      describe: ((a: { note_id: number }) => `delete friend note #${a.note_id}`) as never,
+      run: async (a: { note_id: number }) => (deleteNote(deps.db, a.note_id) ? "Deleted." : "There is no note with that number."),
+    },
+  );
 
   // ---- his training, from the Hevy copy
   tools.push({
