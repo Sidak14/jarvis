@@ -9,7 +9,8 @@ import type Database from "better-sqlite3";
 //   calling  the phone call has been placed
 //   done     finished (answered, or sent to Telegram)
 
-export type CallbackStatus = "waiting" | "working" | "ready" | "calling" | "done";
+//   armed    waiting for me to leave home (then it becomes "waiting", due a set number of minutes later)
+export type CallbackStatus = "armed" | "waiting" | "working" | "ready" | "calling" | "done";
 
 export interface Callback {
   id: number;
@@ -21,6 +22,9 @@ export interface Callback {
   result: string | null;
   call_id: string | null;
   updated_at: string | null;
+  arm_from: string | null;
+  arm_until: string | null;
+  after_min: number | null;
 }
 
 export function createCallbackTables(db: Database.Database): void {
@@ -40,7 +44,28 @@ export function createCallbackTables(db: Database.Database): void {
   `);
 }
 
+import { addColumnIfMissing } from "../sqlite";
+
+export function upgradeCallbackTables(db: Database.Database): void {
+  addColumnIfMissing(db, "callbacks", "arm_from", "TEXT");
+  addColumnIfMissing(db, "callbacks", "arm_until", "TEXT");
+  addColumnIfMissing(db, "callbacks", "after_min", "INTEGER");
+}
+
 export const MAX_OPEN = 10;
+
+/** A call-back that starts when I next leave home between `from` and `until`: it rings `afterMin` minutes after I leave. */
+export function armOnLeave(db: Database.Database, opts: { note: string; from: Date; until: Date; afterMin: number }, now: Date): number {
+  const r = db.prepare(`INSERT INTO callbacks (created_at, note, due_at, status, updated_at, arm_from, arm_until, after_min) VALUES (?, ?, ?, 'armed', ?, ?, ?, ?)`).run(now.toISOString(), opts.note.slice(0, 600), opts.until.toISOString(), now.toISOString(), opts.from.toISOString(), opts.until.toISOString(), opts.afterMin);
+  return Number(r.lastInsertRowid);
+}
+
+/** I just left home: every armed call-back whose window is open now starts its countdown. Returns how many. */
+export function leftHome(db: Database.Database, now: Date): number {
+  const rows = db.prepare(`SELECT id, after_min FROM callbacks WHERE status = 'armed' AND arm_from <= ? AND arm_until >= ?`).all(now.toISOString(), now.toISOString()) as { id: number; after_min: number | null }[];
+  for (const r of rows) db.prepare(`UPDATE callbacks SET status = 'waiting', due_at = ?, updated_at = ? WHERE id = ?`).run(new Date(now.getTime() + (r.after_min ?? 0) * 60_000).toISOString(), now.toISOString(), r.id);
+  return rows.length;
+}
 
 /** Promise a call back. `task` is work to do first (may be empty); `note` is what to say if there is no task; `minutes` is the earliest time to ring. */
 export function addCallback(db: Database.Database, opts: { task?: string; note?: string; minutes?: number }, now: Date): number {

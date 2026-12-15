@@ -1,3 +1,4 @@
+import { leftHome } from "../callback/store";
 import { config } from "../config";
 import { db } from "../db";
 import { haClient } from "../fridge/ha";
@@ -33,6 +34,10 @@ export function registerLocation(): void {
       : undefined;
     const onLeaveHome = ha
       ? () => {
+          if (key === "me") {
+            const n = leftHome(db, new Date());
+            if (n) console.log(`[location] left home: ${n} call-back${n === 1 ? "" : "s"} counting down`);
+          }
           if (!settings.bool(`location.close_on_leave.${key}`)) return;
           const stillAway = () => currentLocation(db, key)?.place !== "Home";
           void closeGarageAfterLeaving(ha, { stillAway }).then((result) => {

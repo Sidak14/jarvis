@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
-import { addCallback, byStatus, createCallbackTables, getCallback, MAX_OPEN, quietNow, setStatus, spokenText } from "./store";
+import { addCallback, armOnLeave, leftHome, byStatus, createCallbackTables, getCallback, MAX_OPEN, quietNow, setStatus, spokenText } from "./store";
 import { vapiCalls } from "../voice/vapi-api";
 
 const NOW = new Date("2026-12-16T02:00:00Z"); // 13:00 Sydney
@@ -57,5 +57,23 @@ describe("call-backs", () => {
     }) as unknown as typeof fetch });
     assert.equal(await placer.placeCallbackCall({ number: "+61400000000", callback: "the answer" }), "call-9");
     assert.deepEqual((body.assistantOverrides as { variableValues: unknown }).variableValues, { callback: "the answer" });
+  });
+});
+
+describe("call-back after leaving home", () => {
+  it("waits armed, then rings N minutes after I leave, only inside its window", () => {
+    const d = db();
+    d.exec("ALTER TABLE callbacks ADD COLUMN arm_from TEXT; ALTER TABLE callbacks ADD COLUMN arm_until TEXT; ALTER TABLE callbacks ADD COLUMN after_min INTEGER;");
+    const from = new Date("2026-12-15T16:00:00Z"); // 03:00 Sydney
+    const until = new Date("2026-12-16T01:00:00Z"); // 12:00 Sydney
+    const id = armOnLeave(d, { note: "Do the voice", from, until, afterMin: 20 }, from);
+    assert.equal(leftHome(d, new Date("2026-12-15T15:00:00Z")), 0, "too early");
+    assert.equal(leftHome(d, new Date("2026-12-16T02:00:00Z")), 0, "too late");
+    const left = new Date("2026-12-15T22:00:00Z");
+    assert.equal(leftHome(d, left), 1);
+    const cb = getCallback(d, id)!;
+    assert.equal(cb.status, "waiting");
+    assert.equal(cb.due_at, new Date(left.getTime() + 20 * 60_000).toISOString());
+    assert.equal(leftHome(d, left), 0, "only once");
   });
 });

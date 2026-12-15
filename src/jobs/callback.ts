@@ -68,6 +68,7 @@ export function callbackCallEnded(call: CallRow): void {
 export async function tick(): Promise<string[]> {
   const did: string[] = [];
   const now = new Date();
+  for (const cb of byStatus(db, "armed")) if (cb.arm_until && Date.parse(cb.arm_until) < now.getTime()) setStatus(db, cb.id, "done", now); // never left in time
   for (const cb of byStatus(db, "working")) if (!running.has(cb.id)) setStatus(db, cb.id, "waiting", now); // the server restarted mid-job
   for (const cb of byStatus(db, "waiting")) {
     if (cb.task) {
