@@ -265,7 +265,7 @@ describe("haClient", () => {
 describe("air conditioner commands", () => {
   it("accepts only the known modes, fan speeds and zones, and keeps the target in range in half degrees", () => {
     assert.deepEqual(parseAcCommand({ mode: "heat_cool" }), { mode: "heat_cool" });
-    assert.deepEqual(parseAcCommand({ fan: "medium" }), { fan: "medium" });
+    assert.equal(parseAcCommand({ fan: "medium" }), null); // fan speed is not changeable
     assert.deepEqual(parseAcCommand({ power: true }), { power: true });
     assert.deepEqual(parseAcCommand({ zone: "guest_bed", on: false }), { zone: "guest_bed", on: false });
     assert.deepEqual(parseAcCommand({ target: 21.7 }), { target: 21.5 });
@@ -473,7 +473,7 @@ describe("home screen routes", () => {
 
   it("each page is served, with the tabs, and a stranger can't see any of them", async () => {
     const { app } = make();
-    for (const [path, word] of [["/lights", "All lights"], ["/tv", "Power"], ["/ac", "Fan speed"], ["/cameras", "Cameras"]] as const) {
+    for (const [path, word] of [["/lights", "All lights"], ["/tv", "Power"], ["/ac", "Turn off after"], ["/cameras", "Cameras"]] as const) {
       const html = await (await app.request(path, { headers: IN })).text();
       assert.ok(html.includes(word), path);
       assert.ok(html.includes('href="/dashboard/tv"') && html.includes('href="/dashboard/cameras"') && html.includes('href="/dashboard/lights"'), `${path} has the tabs`);

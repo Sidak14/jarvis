@@ -124,3 +124,23 @@ test("unconfigured SMTP and reset leave ordinary signup available", async () => 
   const fields = await signupFields(browser, "/signup", email);
   assert.equal((await browser("/signup", { ...fields, password: "A chosen password" })).status, 303);
 });
+
+test("anyone can press the reset button, signed in or not, and it deletes every account", async () => {
+  const app = new Hono().route(AUTH_TEST_PATH, createAuthTestRoutes({ databasePath: ":memory:", mail: async () => {} }));
+  const owner = client(app);
+  const stranger = client(app);
+  const email = "someone@example.test";
+  const fields = await signupFields(owner, "/signup", email);
+  assert.equal((await owner("/signup", { ...fields, password: "A chosen password" })).status, 303);
+  assert.equal((await signIn(owner, email, "A chosen password")).status, 303);
+
+  const page = await stranger("/signin");
+  const body = await page.text();
+  assert.match(body, /Reset all test accounts/);
+  assert.equal((await stranger("/reset-all", { csrf: "wrong" })).status, 403, "still needs the page's own token");
+  const reset = await stranger("/reset-all", { csrf: hidden(body, "csrf") });
+  assert.equal(reset.status, 303);
+  assert.equal(reset.headers.get("Location"), AUTH_TEST_PATH + "/signin?reset=1");
+  assert.equal((await signIn(stranger, email, "A chosen password")).status, 401, "the account is gone");
+  assert.equal((await owner("/account")).headers.get("Location"), AUTH_TEST_PATH + "/signin", "and so is the old session");
+});

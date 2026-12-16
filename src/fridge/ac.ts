@@ -70,7 +70,7 @@ export function parseAcCommand(body: unknown): AcCommand | null {
   if (typeof b.power === "boolean") return { power: b.power };
   if (typeof b.timer === "number") return Number.isInteger(b.timer) && b.timer >= 0 && b.timer <= AC_TIMER_MAX_MIN ? { timer: b.timer } : null;
   if (has(AC_MODES, b.mode)) return { mode: b.mode as AcMode };
-  if (has(AC_FANS, b.fan)) return { fan: b.fan as AcFan };
+  // No fan-speed command: the unit stays in its own (ESP) fan mode, which the API cannot select, so nobody changes it.
   if (typeof b.target === "number" && Number.isFinite(b.target)) {
     const t = Math.round(b.target / AC_STEP) * AC_STEP;
     return t >= AC_MIN && t <= AC_MAX ? { target: t } : null;

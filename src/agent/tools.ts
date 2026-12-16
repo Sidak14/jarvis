@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { z } from "zod";
 import type Database from "better-sqlite3";
 import type { Entities } from "../voice/entities";
-import { AC_FANS, AC_MODES, AC_ZONES, parseAcCommand, type AcCommand } from "../fridge/ac";
+import { AC_MODES, AC_ZONES, parseAcCommand, type AcCommand } from "../fridge/ac";
 import type { HaClient } from "../fridge/ha";
 import { isEmailAddress, type MailMessage } from "../mail/smtp";
 import type { PrintService } from "../print/service";
@@ -202,7 +202,6 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     power: z.boolean().optional().describe("true = switch the AC on, false = off. ALWAYS set true when he asks to turn the AC on (even 'on for just my room'): choosing a zone or a timer does not switch it on"),
     only_zone: z.enum(AC_ZONES.map((z) => z.id) as [string, ...string[]]).optional().describe("'AC for only my room': opens this zone, closes every other zone, and switches the AC on"),
     mode: z.enum(Object.keys(AC_MODES) as [string, ...string[]]).optional().describe("cool, heat, fan_only or heat_cool (auto)"),
-    fan: z.enum(Object.keys(AC_FANS) as [string, ...string[]]).optional(),
     target_temperature: z.number().min(16).max(30).optional(),
     zone: z.enum(AC_ZONES.map((z) => z.id) as [string, ...string[]]).optional().describe("a zone to switch; use with zone_on"),
     zone_on: z.boolean().optional(),
@@ -211,7 +210,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   tools.push({
     name: "ac_set",
     working: "Sending that to the air conditioner.",
-    description: "Change the air conditioner: power, mode, fan, target temperature, a zone on or off, only one zone, or a turn-off timer. Several can be given together. The result says what the AC is actually doing afterwards: check it matches what he asked.",
+    description: "Change the air conditioner: power, mode, target temperature, a zone on or off, only one zone, or a turn-off timer. Several can be given together. The result says what the AC is actually doing afterwards: check it matches what he asked.",
     schema: acSchema,
     gate: "confirm",
     describe: ((a: z.infer<typeof acSchema>) => {
@@ -219,7 +218,6 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
       if (a.only_zone) bits.push(`only the ${a.only_zone.replace(/_/g, " ")} zone open, the others closed`);
       if ((a.power !== undefined && !(a.off_after_minutes && a.power === false)) || a.only_zone) bits.push(a.power === false ? "switch the AC off" : "switch the AC on");
       if (a.mode) bits.push(`set it to ${a.mode.replace("_", " ")}`);
-      if (a.fan) bits.push(`fan ${a.fan}`);
       if (a.target_temperature !== undefined) bits.push(`${a.target_temperature} degrees`);
       if (a.zone) bits.push(`${a.zone_on === false ? "close" : "open"} the ${a.zone.replace(/_/g, " ")} zone`);
       if (a.off_after_minutes !== undefined) bits.push(a.off_after_minutes ? `turn it off in ${a.off_after_minutes} minutes` : "cancel the off timer");
@@ -237,7 +235,6 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
         for (const z of AC_ZONES) if (z.id !== args.only_zone) cmds.push(parseAcCommand({ zone: z.id, on: false }));
       }
       if (args.mode) cmds.push(parseAcCommand({ mode: args.mode }));
-      if (args.fan) cmds.push(parseAcCommand({ fan: args.fan }));
       if (args.target_temperature !== undefined) cmds.push(parseAcCommand({ target: args.target_temperature }));
       if (args.zone) cmds.push(parseAcCommand({ zone: args.zone, on: args.zone_on !== false }));
       if (args.power !== undefined || args.only_zone) cmds.push(parseAcCommand({ power: args.power ?? true }));

@@ -84,9 +84,10 @@ function formCookie(c: Context): string | undefined {
 }
 
 function formToken(c: Context): string {
-  const existing = formCookie(c);
+  const existing = formCookie(c) ?? (c.get("authTestFormToken") as string | undefined);
   if (existing) return existing;
   const value = token();
+  c.set("authTestFormToken", value); // one new token per request, however many forms the page has
   setCookie(c, FORM_COOKIE, value, cookieOptions(c));
   return value;
 }
@@ -101,7 +102,9 @@ function page(c: Context, title: string, content: Html, status: 200 | 401 | 409 
       <a href="${AUTH_TEST_PATH}/signup">Sign up</a> ·
       <a href="${AUTH_TEST_PATH}/signup-by-email">Sign up by email</a> ·
       <a href="${AUTH_TEST_PATH}/signin">Sign in</a>
-    </nav><main><h1>${title}</h1>${content}</main></body></html>`, status);
+    </nav><main><h1>${title}</h1>${content}</main>
+    <footer><form method="post" action="${AUTH_TEST_PATH}/reset-all">${csrf(formToken(c))}
+      <button type="submit">Reset all test accounts</button></form></footer></body></html>`, status);
 }
 
 const errorMessage = (message: string) => message ? html`<p role="alert">${message}</p>` : "";
@@ -117,6 +120,7 @@ function passwordInput(newPassword: boolean) {
 function signInPage(c: Context, email = "", message = "", status: 200 | 401 = 200) {
   const notice = c.req.query("created");
   return page(c, "Sign in", html`
+    ${c.req.query("reset") === "1" ? html`<p role="status">All test accounts were deleted.</p>` : ""}
     ${notice === "email" ? html`<p role="status">Account created. Check your email for your password.</p>` : ""}
     ${notice === "password" ? html`<p role="status">Account created. You can now sign in.</p>` : ""}
     ${errorMessage(message)}
@@ -324,6 +328,16 @@ export function createAuthTestRoutes(options: Options) {
       <form method="post" action="${AUTH_TEST_PATH}/signout">
         ${csrf(formToken(c))}<button type="submit">Sign out</button>
       </form>`);
+  });
+  // The reset button on every page: anyone can press it, signed in or not (this is a throwaway test flow).
+  routes.post("/reset-all", async (c) => {
+    const form = await readForm(c);
+    if (form instanceof Response) return form;
+    store().prepare("DELETE FROM sessions").run();
+    store().prepare("DELETE FROM accounts").run();
+    challenges.clear();
+    deleteCookie(c, SESSION_COOKIE, cookieOptions(c));
+    return c.redirect(`${AUTH_TEST_PATH}/signin?reset=1`, 303);
   });
   routes.post("/signout", async (c) => {
     const form = await readForm(c);

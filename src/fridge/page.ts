@@ -1,5 +1,5 @@
 import { h, raw, type Html } from "../ui/html";
-import { AC_FANS, AC_MODES } from "./ac";
+import { AC_MODES } from "./ac";
 
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
@@ -138,7 +138,6 @@ export function camerasPage(): string {
 
 export function acPage(): string {
   const modes = Object.entries(AC_MODES).map(([k, label]) => h`<button type="button" class="rk ac-opt" data-mode="${k}">${label}</button>`);
-  const fans = Object.entries(AC_FANS).map(([k, label]) => h`<button type="button" class="rk ac-opt" data-fan="${k}">${label}</button>`);
   return frame({
     tab: "ac",
     title: "Air conditioner",
@@ -154,8 +153,6 @@ export function acPage(): string {
     <button type="button" class="rk rk-power ac-power" id="ac-power">Power</button>
     <h3 class="ac-label">Mode</h3>
     <div class="ac-row">${modes}</div>
-    <h3 class="ac-label">Fan speed</h3>
-    <div class="ac-row">${fans}</div>
     <h3 class="ac-label">Turn off after <span class="ac-timer-left" id="ac-timer-left"></span></h3>
     <div class="ac-row" id="ac-timer-presets">
       <button type="button" class="rk ac-opt" data-timer="30">30 min</button>

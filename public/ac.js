@@ -1,4 +1,4 @@
-/* The air conditioner page: temperature, power, mode, fan speed and which zones are on. Needs home-common.js.
+/* The air conditioner page: temperature, power, mode and which zones are on. Needs home-common.js.
    The page sends small commands ({ mode: "cool" }, { zone: "lounge", on: true }); the server checks them. */
 (function () {
   "use strict";
@@ -135,7 +135,6 @@
   }
   powerEl.addEventListener("click", function () { if (ac) send({ power: ac.power !== "on" }); });
   each("[data-mode]", function (b) { b.addEventListener("click", function () { send({ mode: b.getAttribute("data-mode") }); }); });
-  each("[data-fan]", function (b) { b.addEventListener("click", function () { send({ fan: b.getAttribute("data-fan") }); }); });
 
   Home.every(5000, load);
 })();
