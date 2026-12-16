@@ -11,7 +11,7 @@ const API = "https://api.vapi.ai";
 const IDS_FILE = path.join(ROOT, "voice", ".vapi-ids.json");
 const dry = process.argv.includes("--dry");
 
-function readIds(): { assistantId?: string; llmCredentialId?: string; journalAssistantId?: string } {
+function readIds(): { assistantId?: string; llmCredentialId?: string; journalAssistantId?: string; elevenCredentialId?: string } {
   try {
     return JSON.parse(fs.readFileSync(IDS_FILE, "utf8"));
   } catch {
@@ -46,14 +46,14 @@ export function buildAssistant(llmCredentialId?: string): Record<string, unknown
 }
 
 /** The voice journal's assistant (voice/journal-assistant.json): the same idea, but it talks to <host>/bypass/journal-voice and has no house tools. */
-export function buildJournalAssistant(llmCredentialId?: string): Record<string, unknown> {
+export function buildJournalAssistant(llmCredentialId?: string, elevenCredentialId?: string): Record<string, unknown> {
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, "voice", "journal-assistant.json"), "utf8")) as Record<string, unknown> & { model: Record<string, unknown> };
   const url = `https://${config.PUBLIC_HOST}/bypass/journal-voice`;
   const { systemPrompt, ...model } = base.model as { systemPrompt: string } & Record<string, unknown>;
   return {
     ...base,
     model: { ...model, url: `${url}/llm`, messages: [{ role: "system", content: systemPrompt }] },
-    ...(llmCredentialId ? { credentialIds: [llmCredentialId] } : {}),
+    ...(llmCredentialId ? { credentialIds: [llmCredentialId, ...(elevenCredentialId ? [elevenCredentialId] : [])] } : {}),
     server: { url: `${url}/events`, timeoutSeconds: 10, ...serverAuth() },
   };
 }
@@ -105,7 +105,7 @@ async function main(): Promise<void> {
   }
 
   // The voice journal assistant (browser calls only; it has no phone number).
-  const journal = buildJournalAssistant(credentialId);
+  const journal = buildJournalAssistant(credentialId, readIds().elevenCredentialId);
   let journalId = readIds().journalAssistantId;
   if (journalId) {
     await vapi("PATCH", `/assistant/${journalId}`, journal);

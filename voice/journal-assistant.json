@@ -11,8 +11,8 @@
   },
   "voice": {
     "provider": "11labs",
-    "voiceId": "paul",
-    "model": "eleven_flash_v2_5"
+    "voiceId": "xmo0wOfHbv3TED0YH1pQ",
+    "model": "eleven_multilingual_v2"
   },
   "transcriber": {
     "provider": "deepgram",

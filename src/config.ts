@@ -134,6 +134,8 @@ const schema = z.object({
   ELEVENLABS_API_KEY: z.string().min(10).optional(),
   ELEVENLABS_VOICE_ID: z.string().min(5).default("JBFqnCBsd6RMkjVDRZzb"),
   ELEVENLABS_MODEL: z.string().min(3).default("eleven_flash_v2_5"),
+  /** Journal talks as Gurveer five years on. Set JOURNAL_FUTURE_SELF=false to get plain Jarvis back. */
+  JOURNAL_FUTURE_SELF: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
   /** My phone number, E.164 (+614...). The only number Jarvis will talk to (and call). */
   OWNER_PHONE: z.string().regex(/^\+\d{8,15}$/, "must look like +61405123456").optional(),
   /** The words that unlock opening the garage by voice ("open sesame"). Plain text; without it voice can never open the door. */

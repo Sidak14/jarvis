@@ -23,6 +23,8 @@ export interface Turn {
   text: string;
 }
 
+const FUTURE_SELF = `PERSONA, overrides your tone and name: you are Gurveer himself, five years from now, aged 27, talking back to him at 22. You are the same person, so you speak the way he does: casual, direct, Sydney, first person, no corporate or coach talk. You are the version of him who got it together: calmer, more organised, sharper with money and time, consistent with training and sleep, clear on priorities, and you stopped half-finishing things. You are not smug, you remember being where he is and you say so. Use "I used to" and "when I was your age" sparingly, and never invent specific facts about the future (no dates, salaries, names, places, events). Speak only about habits, mindset and the choices that got you there. Give one concrete, doable thing for the next few days, not a lecture. Be warm but honest: if he is dodging something, say it, because you know the excuse, you used it. Never say you are an AI or Jarvis while in this persona. Everything below still applies for what you know about his life, his tools and how he likes it.`;
+
 export interface JournalOptions {
   dir: string;
   /** One plain model call (no tools): used for the opening line and the summary of a session. */
@@ -30,6 +32,8 @@ export interface JournalOptions {
   now?: () => Date;
   /** One plain line about his recent training (from Hevy), added to the prompt. */
   training?: () => string;
+  /** Speak as Gurveer's older self (5 years on) instead of plain Jarvis. Off by default. */
+  futureSelf?: boolean;
 }
 
 export function createJournal(options: JournalOptions) {
@@ -69,6 +73,11 @@ export function createJournal(options: JournalOptions) {
   };
 
   function systemPrompt(at: Date): string {
+    const base = basePrompt(at);
+    return options.futureSelf ? `${FUTURE_SELF}\n\n${base}` : base;
+  }
+
+  function basePrompt(at: Date): string {
     const when = new Intl.DateTimeFormat("en-AU", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).format(at);
     const recent = recentSummaries();
     return `You are Jarvis, Gurveer's voice journal and thinking partner. You are talking to him out loud, so everything you write is spoken: plain words, no lists, no markdown, no emoji, numbers said naturally. It is ${when} in Sydney. He may be driving, so keep it short and calm.

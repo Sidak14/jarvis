@@ -24,6 +24,7 @@ const summariser = config.AI_GATEWAY_API_KEY ? createGateway({ apiKey: config.AI
 export const journal = createJournal({
   dir: JOURNAL_DIR,
   training: () => trainingLine(db, new Date()),
+  futureSelf: config.JOURNAL_FUTURE_SELF,
   ask: summariser
     ? async (system, user) => {
         const turn = await summariser([{ role: "system", content: system }, { role: "user", content: user }], []);
