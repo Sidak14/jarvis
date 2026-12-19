@@ -1,6 +1,6 @@
 {
   "name": "Jarvis",
-  "firstMessage": "Jarvis here. What do you need?",
+  "firstMessage": "Yo, Jarvis here.",
   "firstMessageMode": "assistant-speaks-first",
   "model": {
     "provider": "custom-llm",

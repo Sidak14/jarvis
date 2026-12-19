@@ -1,3 +1,4 @@
+import { phoneJournal } from "../journal/phone";
 import fs from "node:fs";
 import { z } from "zod";
 import type Database from "better-sqlite3";
@@ -179,7 +180,20 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     description: "End the phone call. Use it when the owner says they are done, says goodbye, or asks you to hang up ('that's all', 'hang up', 'bye').",
     schema: z.object({}),
     gate: "free",
-    run: async () => `Say one short goodbye (for example "Anytime, sir.") and then, as your very last words, exactly: ${HANG_UP_PHRASE}`,
+    run: async () => `Say one short goodbye (for example "All goods, catch you later.") and then, as your very last words, exactly: ${HANG_UP_PHRASE}`,
+  });
+
+  // ---- journaling by phone: switches this call to the journal (see journal/phone.ts)
+  tools.push({
+    name: "start_journal",
+    description: "Switch this phone call into journal mode. Use it when he says he wants to journal, talk through his day, vent or reflect ('let's journal', 'I want to journal').",
+    schema: z.object({}),
+    gate: "free",
+    run: async (_a, ctx) => {
+      if (ctx.channel !== "voice" || !ctx.callId) return "Journaling by voice only works on a phone call. On Telegram, tell him to use the journal link.";
+      phoneJournal.add(ctx.callId);
+      return "Journal mode is on for this call. Say one short relaxed line like 'Yeah, go for it, I'm listening' and nothing else. From his next sentence on, the journal takes over.";
+    },
   });
 
   // ---- air conditioner

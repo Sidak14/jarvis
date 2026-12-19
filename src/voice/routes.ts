@@ -9,8 +9,12 @@ import { db } from "../db";
 import { notify } from "../telegram";
 import { budget, budgetAlert, recordUsage } from "./budget";
 import { acceptCall, finishCall, logToolCall, maskPhone, registerCall, samePhone, type CallRow } from "./calls";
+import { StreamExpander, createExpansionLoader, type Expansions } from "./expand";
 import { realRegistry } from "./wiring";
 import { assistant } from "../agent";
+import { HANG_UP_PHRASE } from "../agent/tools";
+import { journal, journalEngine } from "../journal";
+import { phoneJournal } from "../journal/phone";
 import type { ToolRegistry } from "./registry";
 import { CallSecurity } from "./session";
 import { DISABLED_MESSAGE, LIMIT_MESSAGE, STRANGER_MESSAGE } from "./settings";
@@ -41,6 +45,8 @@ export interface VoiceDeps {
   assistant?: { reply(key: string, channel: "voice", text: string, onProgress?: (text: string) => void, extra?: string): Promise<string> } | null;
   now?: () => Date;
   log?: (m: string) => void;
+  /** Abbreviations to say in full on calls (data/abbreviations.json), or null to leave the text as it is. */
+  expansions?: () => Expansions | null;
 }
 
 const isAuthorized = (header: string | undefined, secret: string | undefined): boolean => {
@@ -122,8 +128,9 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     const assistant = deps.assistant;
     const id = call.id;
     const run = (progress?: (text: string) => void) => assistant.reply(id, "voice", said.trim().slice(0, 1000), progress, extra || undefined);
+    const expander = new StreamExpander(deps.expansions?.() ?? null);
     if (body.stream === false) {
-      const text = spokenName(await run());
+      const text = spokenName(expander.push(await run()) + expander.flush());
       logToolCall(deps.db, id, "assistant", "ok", performance.now() - started, undefined, now());
       return reply(c, text, false);
     }
@@ -132,12 +139,17 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     return new Response(
       new ReadableStream({
         async start(controller) {
-          const send = (text: string) => controller.enqueue(enc.encode(sse(text)));
+          const raw = (text: string) => {
+            if (text) controller.enqueue(enc.encode(sse(text)));
+          };
+          // Every piece goes through the expander, which holds back a word that may be cut off and lets it out with the next piece.
+          const send = (text: string) => raw(spokenName(expander.push(text)));
           try {
-            send(spokenName(await run((note) => send(`${spokenName(note)} `))));
+            send(await run((note) => send(`${note} `)));
           } catch {
             send("Something went wrong on my side.");
           }
+          raw(spokenName(expander.flush()));
           logToolCall(deps.db, id, "assistant", "ok", performance.now() - started, undefined, now());
           controller.enqueue(enc.encode(sseEnd()));
           controller.close();
@@ -205,9 +217,24 @@ export const setCallEndedHandler = (fn: (call: CallRow) => void) => {
   onCallEnded = fn;
 };
 
+const loadExpansions = createExpansionLoader(path.join(path.dirname(config.DB_PATH), "abbreviations.json"), (m) => console.warn(m));
+
 function voiceAssistant(): VoiceDeps["assistant"] {
   const a = assistant;
-  return a ? { reply: (key, _channel, text, onProgress, extra) => a.reply(key, "voice", text, onProgress, extra) } : null;
+  if (!a) return null;
+  return {
+    reply: async (key, _channel, text, onProgress, extra) => {
+      // A call switched into journal mode ("let's journal"): the journal's engine answers, and the turns are written to the journal.
+      if (phoneJournal.has(key) && journalEngine) {
+        journal.record(key, "you", text);
+        const said = await journalEngine.reply(key, text, onProgress);
+        journal.record(key, "jarvis", said);
+        // The journal ends with "Talk soon."; on this assistant the phrase that hangs up is different.
+        return said.replace(/Talk soon\.?\s*$/i, HANG_UP_PHRASE);
+      }
+      return a.reply(key, "voice", text, onProgress, extra);
+    },
+  };
 }
 
 export const voiceRoutes = createVoiceApp({
@@ -221,6 +248,7 @@ export const voiceRoutes = createVoiceApp({
   assistantId: savedAssistantId,
   notify,
   assistant: voiceAssistant(),
+  expansions: () => (settings.bool("voice.say_abbreviations_in_full") ? loadExpansions() : null),
   onCallEnded: (call) => onCallEnded?.(call),
   log: (m) => console.log(`[voice] ${m}`),
 });

@@ -25,7 +25,7 @@ function serverAuth(): { credentialId: string } | { headers: Record<string, stri
   return { headers: { Authorization: `Bearer ${config.VAPI_WEBHOOK_SECRET}` } };
 }
 
-export function buildAssistant(llmCredentialId?: string): Record<string, unknown> {
+export function buildAssistant(llmCredentialId?: string, elevenCredentialId?: string): Record<string, unknown> {
   const base = JSON.parse(fs.readFileSync(path.join(ROOT, "voice", "assistant.json"), "utf8")) as Record<string, unknown> & { model: Record<string, unknown> };
   const url = `https://${config.PUBLIC_HOST}${config.VOICE_PATH_PREFIX}`;
   const { systemPrompt, ...model } = base.model as { systemPrompt: string } & Record<string, unknown>;
@@ -40,7 +40,7 @@ export function buildAssistant(llmCredentialId?: string): Record<string, unknown
       messages: [{ role: "system", content: systemPrompt }],
       tools: [...(extraTools ?? [])],
     },
-    ...(llmCredentialId ? { credentialIds: [llmCredentialId] } : {}),
+    ...(llmCredentialId ? { credentialIds: [llmCredentialId, ...(elevenCredentialId ? [elevenCredentialId] : [])] } : {}),
     server: server("/events"),
   };
 }
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
     fs.writeFileSync(IDS_FILE, JSON.stringify({ ...readIds(), llmCredentialId: credentialId }, null, 2) + "\n", { mode: 0o600 });
     console.log("created the credential Vapi uses to call Jarvis's /llm endpoint");
   }
-  const assistant = buildAssistant(credentialId ?? (dry ? "(credential id)" : undefined));
+  const assistant = buildAssistant(credentialId ?? (dry ? "(credential id)" : undefined), readIds().elevenCredentialId);
   if (dry) {
     console.log(JSON.stringify(hide(assistant), null, 2));
     console.log(JSON.stringify(hide(buildJournalAssistant(credentialId ?? "(credential id)")), null, 2));

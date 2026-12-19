@@ -1,3 +1,5 @@
+import { journal } from "../journal";
+import { phoneJournal } from "../journal/phone";
 import { config } from "../config";
 import { settings } from "../settings";
 import { db } from "../db";
@@ -48,6 +50,7 @@ export function registerVoice(): void {
   setCallEndedHandler((call) => {
     handleCallEnded({ db, notify, now: () => new Date() }, call);
     callbackCallEnded(call);
+    if (phoneJournal.delete(call.call_id)) void journal.finish(call.call_id); // a call that was journaling: write its notes
   });
   registerJob(
     VOICE_JOB,

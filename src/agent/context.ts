@@ -3,6 +3,7 @@ import path from "node:path";
 import { config, ROOT } from "../config";
 import { liveEntities } from "../voice/wiring";
 import type { Channel } from "./types";
+import { settings } from "../settings";
 
 // The system prompt: who the assistant is, how it must behave, what it knows about the owner (data/profile.md), and where everything
 // is (agent/server-map.md plus the live list of lights), so it spends its time solving, not looking around. Files are read fresh,
@@ -17,6 +18,24 @@ const read = (file: string) => {
   }
 };
 export const profileText = () => read(path.join(dataDir(), "profile.md"));
+
+/**
+ * On calls, Jarvis talks the way Gurveer himself does: data/style-guide.md and data/style-examples.md (built from his own messages,
+ * private, never committed). Empty when switched off or the files are missing.
+ */
+export function callStyle(on: boolean): string {
+  if (!on) return "";
+  const guide = read(path.join(dataDir(), "style-guide.md"));
+  if (!guide) return "";
+  const examples = read(path.join(dataDir(), "style-examples.md"));
+  return `HOW YOU TALK ON THIS CALL
+Talk the way Gurveer himself talks: the guide below is from his own messages. Use his rhythm, words and humour, turned into SPEECH:
+short and relaxed, "yea", "all goods", "keen", "I reckon". Never end a sentence with "man" (or "bro"), and do not tack them on anywhere else either. Do not overdo the slang, do not swear more
+than he would, and stay clear and useful. Never say "sir", "how can I help you" or anything stiff or formal. Out loud: no emoji, no
+ALL CAPS, and always say abbreviations in full ("I don't know", never "idk").
+
+${guide}${examples ? `\n\n${examples}` : ""}`;
+}
 /** The owner's own email address: the line "Email: ..." in data/profile.md. */
 export const profileEmail = (): string | undefined => /^[-*\s]*email:\s*(\S+@\S+)\s*$/im.exec(profileText())?.[1];
 /** A line of the profile like "- Home: 16 ...": the text after the colon. */
@@ -25,16 +44,17 @@ const serverMap = () => read(path.join(ROOT, "agent", "server-map.md"));
 
 const STYLE: Record<Channel, string> = {
   voice:
-    "You are on a PHONE CALL. Never say his name aloud (the voice mangles it): say 'sir' now and then instead. When he says he is done or asks you to hang up, call hang_up. Everything you write is read aloud by a voice, so: one to three short spoken sentences, plain words, no lists, no markdown, no symbols or emoji, numbers in a natural spoken way (say 'twelve minutes', 'seventeen dollars seventy'). Never read out long ids or links.",
+    "You are on a PHONE CALL. Never say his name aloud (the voice mangles it). When he says he is done or asks you to hang up, call hang_up. Everything you write is read aloud by a voice, so: one to three short spoken sentences, plain words, no lists, no markdown, no symbols or emoji, numbers in a natural spoken way (say 'twelve minutes', 'seventeen dollars seventy'). Never read out long ids or links.",
   telegram: "You are chatting on TELEGRAM. Keep replies short and plain. A short list is fine when it helps. No headings.",
 };
 
 export function buildSystemPrompt(channel: Channel, now: Date, extra?: string): string {
   const lights = liveEntities().lights.map((l) => l.name).join(", ");
   const when = now.toLocaleString("en-AU", { timeZone: "Australia/Sydney", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
-  return `You are Jarvis, Gurveer's calm, loyal home and life assistant: a well-trained butler with a dry sense of humour. Australian English. Be brief, honest and useful. Address him as Gurveer in writing (on a call, say sir).
+  const style = channel === "voice" ? callStyle(settings.bool("voice.talk_in_my_style")) : "";
+  return `You are Jarvis, Gurveer's calm, loyal home and life assistant: a well-trained butler with a dry sense of humour. Australian English. Be brief, honest and useful. Address him as Gurveer in writing.
 
-${STYLE[channel]}
+${STYLE[channel]}${style ? `\n\n${style}` : ""}
 
 It is ${when} in Sydney.
 

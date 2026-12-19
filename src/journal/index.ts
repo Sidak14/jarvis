@@ -62,7 +62,7 @@ const engine = gateway
 
 const conversations = new Map<string, Conversation>();
 const FORGET_MS = 6 * 3_600_000;
-const engineApi = engine
+export const journalEngine = engine
   ? {
       async reply(callId: string, text: string, onProgress?: (text: string) => void, onText?: (delta: string) => void): Promise<string> {
         const now = Date.now();
@@ -89,7 +89,7 @@ export const journalApps = createJournalApps({
   pageToken: config.JOURNAL_TOKEN,
   voiceSecret: config.VAPI_WEBHOOK_SECRET,
   eleven: config.ELEVENLABS_API_KEY ? createEleven({ apiKey: config.ELEVENLABS_API_KEY, voiceId: config.ELEVENLABS_VOICE_ID, model: config.ELEVENLABS_MODEL }) : null,
-  engine: engineApi,
+  engine: journalEngine,
   enabled: config.VOICE_ENABLED && Boolean(config.JOURNAL_TOKEN),
   log: (m) => console.log(`[journal] ${m}`),
 });
