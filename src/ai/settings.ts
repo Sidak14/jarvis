@@ -10,8 +10,7 @@ export const GATEWAY_URL = "https://ai-gateway.vercel.sh/v1/chat/completions";
 export const PRICE_PER_INPUT_TOKEN = 0.0000001;
 export const PRICE_PER_OUTPUT_TOKEN = 0.0000005;
 
-/** Hard stops. Past either one, no more LLM calls are made until the day / month rolls over. */
-export const DAILY_CALL_CAP = 400; // one assistant message can take several calls (a tool-using loop)
+/** Hard stop: past it, no more LLM calls are made until the month rolls over. (There is no daily call cap.) */
 export const MONTHLY_SPEND_CAP_USD = 10;
 
 /** The provider name used in the api_usage table. */

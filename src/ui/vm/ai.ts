@@ -11,7 +11,6 @@ export interface AiUsageVM {
   capUsd: number;
   fraction: number;
   callsToday: number;
-  callCap: number;
   byFeature: { feature: string; label: string; calls: number; costUsd: number }[];
   /** Spend from before calls were tagged (or untagged calls). Shown so the breakdown always adds up to the total. */
   untaggedUsd: number;
@@ -30,7 +29,6 @@ export function buildAiUsage(db: Database.Database, now: Date): AiUsageVM {
     capUsd: settings.num("ai.monthly_cap_usd"),
     fraction: settings.num("ai.monthly_cap_usd") ? spendUsd / settings.num("ai.monthly_cap_usd") : 0,
     callsToday: aiCallsToday(db, now),
-    callCap: settings.num("ai.daily_call_cap"),
     byFeature,
     untaggedUsd: Math.max(0, spendUsd - tagged),
   };

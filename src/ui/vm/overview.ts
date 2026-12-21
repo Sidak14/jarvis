@@ -299,7 +299,7 @@ export function buildOverview(ctx: UiContext): OverviewVM & { jobs: JobVM[]; ai:
     { label: "Not yet in the Sheet", value: String(e.pendingSync), sub: e.unreadable ? `${e.unreadable} unreadable` : "waiting to sync", state: e.pendingSync || e.unreadable ? "warn" : "ok", href: "/expenses" },
     { label: "Songs liked this week", value: String(parts.spotify.likesThisWeek), sub: parts.spotify.dryRun ? "dry run" : "by Jarvis", href: "/spotify" },
     { label: "Plans needing me", value: String(parts.plans.needs.length), sub: `${parts.plans.upcoming.length} upcoming`, state: parts.plans.needs.length ? "warn" : "ok", href: "/plans" },
-    { label: "AI spend this month", value: usd(ai.spendUsd), sub: `of ${usd(ai.capUsd, 0)} · ${ai.callsToday}/${ai.callCap} calls today`, state: ai.fraction >= 1 ? "error" : ai.fraction >= AI_WARN_FRACTION ? "warn" : "ok", href: "/#ai" },
+    { label: "AI spend this month", value: usd(ai.spendUsd), sub: `of ${usd(ai.capUsd, 0)} · ${ai.callsToday} calls today`, state: ai.fraction >= 1 ? "error" : ai.fraction >= AI_WARN_FRACTION ? "warn" : "ok", href: "/#ai" },
     { label: "Jobs failing or overdue", value: String(jobProblems), sub: jobProblems ? "see the Jobs page" : "all on schedule", state: jobProblems ? "warn" : "ok", href: "/jobs" },
   ];
   return { health, tiles, modules, jobs, ai };

@@ -11,7 +11,8 @@
   },
   "voice": {
     "provider": "azure",
-    "voiceId": "en-GB-RyanNeural"
+    "voiceId": "en-GB-RyanNeural",
+    "speed": 1.2
   },
   "transcriber": {
     "provider": "deepgram",

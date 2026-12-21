@@ -29,7 +29,7 @@ export function recordAiCall(
   ).run(
     AI_PROVIDER,
     day(now),
-    settings.num("ai.daily_call_cap"),
+    0, // no daily call cap any more: only the monthly spend cap stops calls
     tokens.inputTokens,
     tokens.outputTokens,
     estimateCostUsd(tokens.inputTokens, tokens.outputTokens),
@@ -63,10 +63,8 @@ export function aiSpendThisMonth(db: Database.Database, now = new Date()): numbe
   return row.usd;
 }
 
-/** Why no more LLM calls are allowed right now, or null if we are under both caps. */
+/** Why no more LLM calls are allowed right now (the monthly spend cap), or null. */
 export function aiCapReason(db: Database.Database, now = new Date()): string | null {
-  const calls = aiCallsToday(db, now);
-  if (calls >= settings.num("ai.daily_call_cap")) return `daily AI call cap reached (${calls}/${settings.num("ai.daily_call_cap")})`;
   const spend = aiSpendThisMonth(db, now);
   if (spend >= settings.num("ai.monthly_cap_usd")) {
     return `monthly AI spend cap reached ($${spend.toFixed(4)} of $${settings.num("ai.monthly_cap_usd")})`;

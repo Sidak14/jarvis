@@ -27,7 +27,7 @@ ${m.issues.length ? h`<ul class="banner-list issues">${m.issues.map((i) => h`<li
 }
 
 function aiCard(ai: AiUsageVM) {
-  const body = h`<p class="module-summary">${usd(ai.spendUsd)} of ${usd(ai.capUsd, 0)} this month (estimate) · ${ai.callsToday} of ${ai.callCap} calls today</p>
+  const body = h`<p class="module-summary">${usd(ai.spendUsd)} of ${usd(ai.capUsd, 0)} this month (estimate) · ${ai.callsToday} calls today</p>
 ${ai.byFeature.length
     ? BarList(ai.byFeature.map((f) => ({ label: f.label, value: f.costUsd, text: h`${usd(f.costUsd, 4)} <span class="muted">· ${f.calls} calls</span>` })))
     : EmptyState("No breakdown yet", "Calls are tagged by feature from now on; earlier spend is only in the total.")}

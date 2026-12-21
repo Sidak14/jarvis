@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import Database from "better-sqlite3";
 import { AiCapError, createGatewayLlm, LlmError, type Llm } from "../ai/llm";
-import { DAILY_CALL_CAP, MONTHLY_SPEND_CAP_USD } from "../ai/settings";
+import { MONTHLY_SPEND_CAP_USD } from "../ai/settings";
 import { aiCapReason, aiSpendThisMonth, recordAiCall } from "../ai/usage";
 import { createExpenseTables } from "../expenses/schema";
 import { storeExpense } from "../expenses/store";
@@ -190,14 +190,12 @@ describe("AI gateway client", () => {
     assert.equal(db.prepare(`SELECT units_used FROM api_usage`).pluck().get(), 2, "a failed call still counts toward the cap");
   });
 
-  it("stops at the daily call cap without calling the gateway", async () => {
+  it("has no daily call cap: many calls in a day are fine while under the spend cap", async () => {
     let calls = 0;
     const llm = createGatewayLlm({ apiKey: "k", db, fetchFn: (async () => (calls++, ok("x", 1, 1))) as unknown as typeof fetch });
-    for (let i = 0; i < DAILY_CALL_CAP; i++) await llm.complete("s", "u");
-    assert.equal(calls, DAILY_CALL_CAP);
-    await assert.rejects(llm.complete("s", "u"), AiCapError);
-    assert.equal(calls, DAILY_CALL_CAP, "no extra call was made");
-    assert.match(String(aiCapReason(db)), /daily AI call cap/);
+    for (let i = 0; i < 600; i++) await llm.complete("s", "u");
+    assert.equal(calls, 600);
+    assert.equal(aiCapReason(db), null);
   });
 
   it("stops at the monthly spend cap", async () => {

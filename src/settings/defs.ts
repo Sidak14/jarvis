@@ -1,4 +1,4 @@
-import { MONTHLY_SPEND_CAP_USD, DAILY_CALL_CAP } from "../ai/settings";
+import { MONTHLY_SPEND_CAP_USD } from "../ai/settings";
 import { config } from "../config";
 import { LOOKBACK_DAYS, MAX_EMAILS_PER_RUN, MIN_CONFIDENCE } from "../gmail/settings";
 import { PEOPLE } from "../location/store";
@@ -48,7 +48,6 @@ const personal = Object.fromEntries(
 export const DEFS: Record<string, Def> = {
   // ---- AI
   "ai.monthly_cap_usd": num("ai", "Monthly AI spend limit", "The AI stops at this amount each month (Telegram warns at 80%).", MONTHLY_SPEND_CAP_USD, 1, 1000, { unit: "US$", step: 1 }),
-  "ai.daily_call_cap": num("ai", "AI calls a day", "At most this many AI calls per day.", DAILY_CALL_CAP, 1, 100000, { int: true }),
 
   // ---- Spotify
   "spotify.play_threshold": num("spotify", "Like a track played more than", "A track played MORE than this many times in the window gets liked (4 means 5 plays).", PLAY_THRESHOLD, 1, 100, { unit: "plays", int: true }),

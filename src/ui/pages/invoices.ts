@@ -18,7 +18,7 @@ export function invoicesPage(vm: GmailVM, now: Date, opts: { busy?: boolean } = 
     StatTile({ label: "Mode", value: vm.dryRun ? StatusPill("dry") : StatusPill("live"), sub: vm.dryRun ? "logs what it would add" : "adds expenses" }),
     StatTile({ label: "Schedule", value: vm.scheduleText, sub: `looks back ${plural(vm.lookbackDays, "day")}` }),
     StatTile({ label: "AI spend", value: usd(ai.spendUsd), sub: `of ${usd(ai.capUsd, 0)} this month (all features)`, state: ai.fraction >= 1 ? "error" : ai.fraction >= 0.8 ? "warn" : "ok" }),
-    StatTile({ label: "AI calls today", value: `${ai.callsToday} / ${ai.callCap}`, sub: vm.aiConfigured ? "daily cap" : "AI_GATEWAY_API_KEY is not set", state: !vm.aiConfigured ? "error" : ai.callsToday >= ai.callCap ? "error" : "ok" }),
+    StatTile({ label: "AI calls today", value: `${ai.callsToday}`, sub: vm.aiConfigured ? "no daily cap, only the monthly spend cap" : "AI_GATEWAY_API_KEY is not set", state: !vm.aiConfigured ? "error" : "ok" }),
   ]);
 
   const l = vm.lastRun;
