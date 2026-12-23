@@ -4,15 +4,16 @@ import { AC_MODES } from "./ac";
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "15";
+export const HOME_ASSET_VERSION = "19";
 
-type Tab = "home" | "lights" | "tv" | "ac" | "print" | "cameras";
+type Tab = "home" | "lights" | "tv" | "ac" | "vacuum" | "print" | "cameras";
 // Each tab's icon is a path in a 24x24 box, drawn as a line.
 const TABS: { key: Tab; label: string; href: string; icon: string }[] = [
   { key: "home", label: "Home", href: "/dashboard", icon: "M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5" },
   { key: "lights", label: "Lights", href: "/dashboard/lights", icon: "M9 18h6M10 21.5h4M12 2.5a6.5 6.5 0 0 0-4 11.6c.8.7 1.2 1.5 1.2 2.4h5.6c0-.9.4-1.7 1.2-2.4A6.5 6.5 0 0 0 12 2.5z" },
   { key: "tv", label: "TV", href: "/dashboard/tv", icon: "M3 5.5h18v11.5H3zM8 21h8M12 17v4" },
   { key: "ac", label: "AC", href: "/dashboard/ac", icon: "M12 2.5v19M4.2 7l15.6 10M19.8 7L4.2 17M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5" },
+  { key: "vacuum", label: "Vacuum", href: "/dashboard/vacuum", icon: "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM8 4.5h8" },
   { key: "print", label: "Print", href: "/dashboard/print", icon: "M7 9V3h10v6M7 17H4v-7.5h16V17h-3M7 14h10v7H7z" },
   { key: "cameras", label: "Cameras", href: "/dashboard/cameras", icon: "M3 8h4l2-3h6l2 3h4v11H3zM12 10.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z" },
 ];
@@ -210,6 +211,31 @@ export function printPage(): string {
     <input type="email" id="pr-email" class="pr-email" placeholder="name@example.com (blank: send to Telegram)" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="button" class="rk rk-go pr-go" id="pr-scan">Scan</button>
     <p class="pr-note">Uses the document feeder if there is paper in it, otherwise the glass. "Both sides" only works from the feeder. With an address it is emailed from your Gmail; without one it goes to your Telegram.</p>
+  </section>`,
+  });
+}
+
+export function vacuumPage(): string {
+  const drive = (move: string, label: string, cls = "") => h`<button type="button" class="rk ${cls}" data-drive="${move}">${label}</button>`;
+  return frame({
+    tab: "vacuum",
+    title: "Vacuums",
+    script: "vacuum.js",
+    body: h`
+  <section class="card page-card" aria-label="Vacuums">
+    <h2 class="page-title">Vacuums</h2>
+    <div class="vacs" id="vacs"><p class="vac-wait">Loading…</p></div>
+  </section>
+
+  <section class="card page-card vac-drive" aria-label="Remote control">
+    <div class="tv-head"><h2 class="page-title">Remote control</h2><span class="tv-status" id="drive-status">Off</span></div>
+    <div class="ac-row" id="drive-robots"></div>
+    <div class="dpad">
+      <span></span>${drive("forward", "▲")}<span></span>
+      ${drive("left", "⟲")}${drive("end", "Stop", "rk-ok")}${drive("right", "⟳")}
+      <span></span>${drive("back", "▼")}<span></span>
+    </div>
+    <p class="pr-note">Hold an arrow to drive. Driving takes the robot off its job; Stop hands it back. There is no camera here, so watch it in the room or on the map.</p>
   </section>`,
   });
 }

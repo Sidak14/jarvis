@@ -11,7 +11,8 @@ import { budget, budgetAlert, recordUsage } from "./budget";
 import { acceptCall, finishCall, logToolCall, maskPhone, registerCall, samePhone, type CallRow } from "./calls";
 import { StreamExpander, createExpansionLoader, type Expansions } from "./expand";
 import { realRegistry } from "./wiring";
-import { assistant } from "../agent";
+import { assistant, liveCalls } from "../agent";
+import type { LiveCalls } from "./live";
 import { HANG_UP_PHRASE } from "../agent/tools";
 import { journal, journalEngine } from "../journal";
 import { phoneJournal } from "../journal/phone";
@@ -47,7 +48,12 @@ export interface VoiceDeps {
   log?: (m: string) => void;
   /** Abbreviations to say in full on calls (data/abbreviations.json), or null to leave the text as it is. */
   expansions?: () => Expansions | null;
+  /** A Claude Code job followed live on the call (voice/live.ts): his words go to it, and its updates are spoken. */
+  live?: Pick<LiveCalls, "noteControlUrl" | "attached" | "turn" | "speech" | "callEnded"> | null;
 }
+
+/** call.monitor.controlUrl, where a Vapi message carries it. */
+const controlUrlOf = (call: unknown): unknown => (call as { monitor?: { controlUrl?: unknown } } | null)?.monitor?.controlUrl;
 
 const isAuthorized = (header: string | undefined, secret: string | undefined): boolean => {
   const supplied = /^Bearer (.+)$/.exec(header ?? "")?.[1];
@@ -89,6 +95,7 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     const answer = (error: string) => c.json(toolResponse(requests.map((r) => ({ id: r.id, name: r.name, error }))));
     if (!deps.enabled) return answer(DISABLED_MESSAGE);
     const call = parseCall(message.call);
+    if (call) deps.live?.noteControlUrl(call.id, controlUrlOf(message.call));
     if (!acceptCall(deps.db, call, deps.ownerPhone, now())) {
       log("tool call refused: unknown call");
       return answer("I can't do that on this call.");
@@ -121,6 +128,15 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     const last = [...body.messages].reverse().find((m) => m.role === "user");
     const said = typeof last?.content === "string" ? last.content : Array.isArray(last?.content) ? (last.content as { text?: string }[]).map((p) => p.text ?? "").join(" ") : "";
     if (!said.trim()) return done("Sorry, I didn't catch that.");
+    deps.live?.noteControlUrl(call.id, controlUrlOf(body.call));
+    // A computer job he is following live: what he says goes to it (or stops it, or turns it into a call-back).
+    if (deps.live?.attached(call.id)) {
+      const handled = deps.live.turn(call.id, said.trim().slice(0, 2000));
+      if (handled !== null) {
+        logToolCall(deps.db, call.id, "live", "ok", 0, undefined, now());
+        return done(handled);
+      }
+    }
     // The assistant's own prompt is built in Jarvis. The one thing taken from Vapi's is the paragraph about an outbound alert call.
     const system = body.messages.find((m) => m.role === "system");
     const extra = typeof system?.content === "string" ? system.content.trim().slice(0, 1500) : "";
@@ -164,7 +180,12 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     const message = messageOf(body);
     if (!message) return c.json({ error: "not a Vapi message" }, 400);
     const call = parseCall(message.call);
-    log(`event ${message.type}`);
+    if (message.type !== "speech-update") log(`event ${message.type}`);
+    if (call) deps.live?.noteControlUrl(call.id, controlUrlOf(message.call));
+    if (message.type === "speech-update" && call) {
+      deps.live?.speech(call.id, String(message.role ?? ""), String(message.status ?? ""));
+      return c.json({});
+    }
 
     if (message.type === "assistant-request") {
       if (!deps.enabled) return c.json({ error: DISABLED_MESSAGE });
@@ -179,6 +200,7 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     }
 
     if (message.type === "end-of-call-report" && call) {
+      deps.live?.callEnded(call.id);
       const row = finishCall(deps.db, call.id, parseEndReport(message), now());
       if (row) {
         if (row.cost_usd !== null) recordUsage(deps.db, row.cost_usd, now());
@@ -249,6 +271,7 @@ export const voiceRoutes = createVoiceApp({
   notify,
   assistant: voiceAssistant(),
   expansions: () => (settings.bool("voice.say_abbreviations_in_full") ? loadExpansions() : null),
+  live: liveCalls,
   onCallEnded: (call) => onCallEnded?.(call),
   log: (m) => console.log(`[voice] ${m}`),
 });

@@ -463,6 +463,68 @@ views:
                 entity_id: cover.garage_door
               confirmation:
                 text: Close the garage door?
+  # Roborock vacuums (core integration "roborock", cloud login with the Roborock account; both robots come from it).
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Vacuums
+      heading_style: title
+      icon: mdi:robot-vacuum
+    - type: tile
+      entity: vacuum.saros_20
+      name: Saros 20
+      features_position: bottom
+      features:
+      - type: vacuum-commands
+        commands: [start_pause, stop, return_home, locate]
+    - type: tile
+      entity: vacuum.roborock_s6_maxv
+      name: S6 MaxV
+      features_position: bottom
+      features:
+      - type: vacuum-commands
+        commands: [start_pause, stop, return_home, locate]
+    - type: entities
+      title: Saros 20
+      show_header_toggle: false
+      entities:
+      - entity: sensor.saros_20_status
+        name: Status
+      - entity: sensor.saros_20_battery
+        name: Battery
+      - entity: sensor.saros_20_cleaning_progress
+        name: Progress
+      - entity: sensor.saros_20_cleaning_area
+        name: Area this clean
+      - entity: sensor.saros_20_vacuum_error
+        name: Error
+      - entity: sensor.saros_20_dock_dock_error
+        name: Dock
+      - entity: select.saros_20_mop_mode
+        name: Mop mode
+      - entity: select.saros_20_mop_intensity
+        name: Mop intensity
+    - type: entities
+      title: S6 MaxV
+      show_header_toggle: false
+      entities:
+      - entity: sensor.roborock_s6_maxv_status
+        name: Status
+      - entity: sensor.roborock_s6_maxv_battery
+        name: Battery
+      - entity: sensor.roborock_s6_maxv_current_room
+        name: Current room
+      - entity: sensor.roborock_s6_maxv_vacuum_error
+        name: Error
+      - entity: binary_sensor.roborock_s6_maxv_water_shortage
+        name: Water shortage
+      - entity: sensor.roborock_s6_maxv_filter_time_left
+        name: Filter time left
+    - type: picture-entity
+      entity: image.roborock_s6_maxv_map1
+      name: S6 MaxV map
+      show_state: false
   - type: grid
     column_span: 3
     cards:

@@ -21,11 +21,17 @@ import { currentPosition } from "../location/store";
 import type { WebSearch } from "./web";
 import type { AcQueue } from "../fridge/ac-queue";
 import { AiCapError } from "../ai/llm";
-import { addCallback, armOnEvent, cancelCallback, describeCallback, EVENTS, openCallbacks, setStatus } from "../callback/store";
-import { runAgent, type RunAgent } from "../agentic/run";
+import { addCallback, armOnEvent, cancelCallback, describeCallback, EVENTS, openCallbacks } from "../callback/store";
+import type { AgentJobs } from "../agentic/jobs";
+import { aiCallsToday, aiSpendThisMonth } from "../ai/usage";
+import { monthSpend } from "../voice/budget";
+import { settings } from "../settings";
+import type { LiveCalls } from "../voice/live";
 import { addNote, deleteNote, getNote, KINDS, lookup, morningOf, sydneyDay, type Kind } from "../friends/store";
 import { workoutsText } from "../hevy/store";
 import { ToolNote, type AgentTool, type ToolContext } from "./types";
+import type { VacuumClient } from "../fridge/vacuum";
+import { vacuumTools } from "./vacuum-tools";
 
 // The tools the assistant has, for Telegram and for phone calls. Free tools only read (and close the garage). Everything that does
 // something else needs the owner's yes (or, on a call, the passphrase); opening the garage always needs the passphrase. The gate is
@@ -50,12 +56,16 @@ export interface AgentDeps {
   /** A line of data/profile.md ("home", "work"), or undefined. */
   profileLine: (key: string) => string | undefined;
   db: Database.Database;
-  /** Starts a Claude Code job with every permission (agentic/run.ts); replaced in tests. */
-  agentRun?: RunAgent;
+  /** Claude Code jobs with every permission (agentic/jobs.ts). Without it the computer tool says it is not set up. */
+  jobs?: AgentJobs | null;
+  /** Speaks a job's progress into a phone call (voice/live.ts). */
+  live?: Pick<LiveCalls, "attach"> | null;
   /** Sends a Telegram message to the owner. */
   notify?: (text: string) => void;
   /** How old a phone position may be and still be used for "here" (minutes). */
   positionMaxMinutes?: number;
+  /** The Roborock vacuums (fridge/vacuum.ts). Without it there are no vacuum tools. */
+  vacuums?: VacuumClient | null;
 }
 
 const asText = (r: { speech: string; data?: unknown }) => JSON.stringify({ say: r.speech, data: sanitizeData(r.data ?? null) });
@@ -440,26 +450,65 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   );
 
   // ---- hands on the Mac (needs his yes on Telegram, the passphrase once on a call)
+  // On a call he chooses: stay on the line and hear it work (live), or be rung back with the result (callback).
+  const askedMode = new Map<string, { task: string; at: number }>();
   tools.push({
     name: "computer",
-    description: "Hands on his Mac, the same as Claude Code in a terminal with every permission: run commands, read and write files, change Jarvis's own code, search and read the web, use his connected accounts (Gmail, Calendar, Drive, Notion, Hevy), install things, fix things. Use it for anything the other tools cannot do, and for any real job or research. task: the full instruction with every detail he gave. It answers within about 20 seconds if the job is short; a longer job keeps running and he is rung (or messaged on Telegram) with the result. Tell him what you started in one short sentence.",
-    schema: z.object({ task: z.string().min(3).max(3000) }),
+    description:
+      "Hands on his Mac: Claude Code with every permission, the same as in a terminal. It can do anything a person at the computer can: run commands, read and write files, change Jarvis's own code, search and read the web, use his connected accounts (Gmail, Calendar, Drive, Notion, Hevy), install and fix things, research. Use it for ANYTHING the other tools cannot do: never tell him you can't do something, use this instead. task: the full instruction with every detail he gave. On a call, mode: 'live' (he stays on the line and hears it work, and can talk to it) or 'callback' (he is rung with the result): leave mode out unless he already said, and you will be told to ask him. continue: true to carry on the last computer job's conversation (he says 'continue', 'keep going', 'also make it...'): put his new words in task.",
+    schema: z.object({ task: z.string().min(2).max(3000), mode: z.enum(["live", "callback"]).optional(), continue: z.boolean().optional() }),
     gate: "confirm",
-    describe: ((a: { task: string }) => `do this on your Mac: ${a.task.slice(0, 140)}`) as never,
+    describe: ((a: { task: string; continue?: boolean }) => (a.continue ? `carry on with the last job on your Mac: ${a.task.slice(0, 120)}` : `hand this to Claude Code on your Mac: ${a.task.slice(0, 140)}`)) as never,
     working: "On it.",
-    run: async (a: { task: string }, ctx) => {
-      const job = (deps.agentRun ?? runAgent)(a.task);
-      const deliver = (text: string, failed: boolean) => {
-        if (ctx.channel === "voice" && !failed) {
-          const id = addCallback(deps.db, { task: a.task }, new Date());
-          setStatus(deps.db, id, "ready", new Date(), { result: text });
-        } else deps.notify?.(`${failed ? "⚠️" : "✅"} ${a.task.slice(0, 80)}\n\n${text}`);
-      };
-      const quick = await Promise.race([job.then((t) => ({ text: t }), (e: Error) => ({ error: e.message })), new Promise<null>((r) => setTimeout(() => r(null), 18_000))]);
-      if (quick && "text" in quick) return quick.text.slice(0, 1800);
-      if (quick && "error" in quick) throw new ToolNote(`That failed: ${quick.error}`);
-      void job.then((t) => deliver(t, false), (e: Error) => deliver(`That failed: ${e.message}`, true));
-      return "It is still running. Tell him you will ring him (or message him on Telegram) with the result.";
+    run: async (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx) => {
+      const jobs = deps.jobs;
+      if (!jobs) throw new ToolNote("Claude Code isn't set up on this server.");
+      const voice = ctx.channel === "voice" && ctx.callId;
+      if (voice && !a.mode) {
+        askedMode.set(ctx.callId!, { task: a.task, at: ctx.now.getTime() });
+        return "Sure. Do you want to stay on the line and hear it work, or should I call you back when it's done?";
+      }
+      // The task he gave before being asked about the mode is the one to run (the model may shorten it when it asks again).
+      const earlier = voice ? askedMode.get(ctx.callId!) : undefined;
+      if (voice) askedMode.delete(ctx.callId!);
+      const task = earlier && ctx.now.getTime() - earlier.at < 10 * 60_000 && !a.continue ? earlier.task : a.task;
+      const last = a.continue ? jobs.latest() : undefined;
+      const mode = !voice ? "telegram" : a.mode === "live" ? "live" : "callback";
+      let job;
+      try {
+        job = jobs.start({ task: last ? `${last.task} (then: ${task})` : task, prompt: task, mode, callId: ctx.callId ?? null, resume: last?.session_id ?? null });
+      } catch (err) {
+        throw new ToolNote(`That couldn't start: ${(err as Error).message}`);
+      }
+      if (mode === "live") {
+        if (await deps.live?.attach(ctx.callId!, job)) return "Started. Its updates are read out on the call as it works. Say only: Okay, it's going.";
+        jobs.setMode(job.id, "callback");
+        return "Started, but live updates don't work on this call, so he will be rung back with the result. Tell him that in one short sentence.";
+      }
+      if (mode === "callback") return "Started. He will be rung back with the result when it is done. Tell him that in one short sentence.";
+      // Telegram: a short job is answered here; a longer one is sent as a message when it is done (even after a restart).
+      const quick = await jobs.waitFor(job.id, 18_000);
+      if (quick) {
+        if (quick.status === "done") return (quick.result ?? "Done.").slice(0, 3500);
+        throw new ToolNote(`That failed: ${quick.result ?? "no answer"}`);
+      }
+      return "It is still running. Tell him you will message him with the result when it is done, and that he can say continue to keep working on it afterwards.";
+    },
+  });
+
+  // ---- Jarvis's own limits, so it never has to guess about them
+  tools.push({
+    name: "jarvis_usage",
+    description: "Jarvis's own spending and limits: this month's AI spend against its monthly cap, this month's phone call spend against its cap, and AI calls made today. There is no daily call limit, only the two monthly spend caps (changeable on the dashboard). Use it when he asks about limits, caps, costs or usage of Jarvis itself.",
+    schema: z.object({}),
+    gate: "free",
+    working: "Checking my usage.",
+    run: async (_a, ctx) => {
+      const ai = aiSpendThisMonth(deps.db, ctx.now);
+      const voice = monthSpend(deps.db, ctx.now);
+      const aiCap = settings.num("ai.monthly_cap_usd");
+      const voiceCap = settings.num("voice.monthly_cap_usd");
+      return `AI this month: US$${ai.toFixed(2)} of a US$${aiCap} cap. Phone calls this month: US$${voice.toFixed(2)} of a US$${voiceCap} cap. AI calls today: ${aiCallsToday(deps.db, ctx.now)} (no daily limit). Computer (Claude Code) jobs run on his Claude subscription, not these caps.`;
     },
   });
 
@@ -610,6 +659,8 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
       },
     });
   }
+
+  if (deps.vacuums) tools.push(...vacuumTools({ vacuums: deps.vacuums, writes: () => deps.voice.writes(), sendFile: deps.sendFile }));
 
   return tools;
 }

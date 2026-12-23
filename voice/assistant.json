@@ -33,12 +33,13 @@
       "Sidak"
     ]
   },
-  "maxDurationSeconds": 300,
-  "silenceTimeoutSeconds": 30,
+  "maxDurationSeconds": 1800,
+  "silenceTimeoutSeconds": 90,
   "serverMessages": [
     "tool-calls",
     "status-update",
-    "end-of-call-report"
+    "end-of-call-report",
+    "speech-update"
   ],
   "backgroundSpeechDenoisingPlan": {
     "smartDenoisingPlan": {
@@ -74,5 +75,9 @@
   ],
   "endCallPhrases": [
     "Talk to you later."
-  ]
+  ],
+  "monitorPlan": {
+    "listenEnabled": false,
+    "controlEnabled": true
+  }
 }

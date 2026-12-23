@@ -3,6 +3,7 @@ import { config } from "../config";
 import { db } from "../db";
 import { printService } from "../print";
 import { mailer } from "../mail";
+import { vacuumClient } from "../fridge/vacuum";
 import { haClient } from "../fridge/ha";
 import { telegramApi, notify } from "../telegram";
 import { toolDeps } from "../voice/wiring";
@@ -16,6 +17,9 @@ import { sharedAcQueue } from "../fridge/ac-shared";
 import { createWebSearch } from "./web";
 import { buildAgentTools } from "./tools";
 import type { Channel } from "./types";
+import { AgentJobs, type JobRow } from "../agentic/jobs";
+import { LiveCalls } from "../voice/live";
+import { addCallback, setStatus } from "../callback/store";
 
 // The assistant, wired to the real Jarvis: one engine for Telegram and for phone calls. Without AI_GATEWAY_API_KEY it is off.
 
@@ -31,9 +35,50 @@ function sendFile(): ((data: Buffer, name: string, caption: string) => Promise<v
   if (!api || owner === undefined) return null;
   return async (data, name, caption) => void (await api.sendDocument(owner, data, name, caption));
 }
+// Claude Code jobs (the computer tool): they survive restarts, and on a call they can be followed live.
+export const agentJobs = new AgentJobs({ db, dir: path.join(path.dirname(config.DB_PATH), "agent-jobs"), log: (m) => console.log(`[computer] ${m}`) });
+
+const vapiControlUrl = async (callId: string): Promise<string | null> => {
+  if (!config.VAPI_API_KEY) return null;
+  const res = await fetch(`https://api.vapi.ai/call/${encodeURIComponent(callId)}`, { headers: { Authorization: `Bearer ${config.VAPI_API_KEY}` }, signal: AbortSignal.timeout(5_000) });
+  if (!res.ok) return null;
+  const call = (await res.json()) as { status?: string; monitor?: { controlUrl?: string } };
+  return call.status === "ended" ? null : (call.monitor?.controlUrl ?? null);
+};
+
+export const liveCalls = new LiveCalls({
+  jobs: agentJobs,
+  post: async (url, body) => {
+    const b = body as { content?: string };
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...b, content: (b.content ?? "").replace(/\bGurveer\b/g, "Gur-veer") }), signal: AbortSignal.timeout(5_000) });
+    if (!res.ok) throw new Error(`Vapi answered ${res.status}`);
+  },
+  fetchControlUrl: vapiControlUrl,
+  notify: (text) => notify(text),
+  log: (m) => console.log(`[live] ${m}`),
+});
+
+/** A finished job goes to wherever he is waiting for it: the call he is on, a call-back, or Telegram. */
+function deliverJob(job: JobRow): void {
+  const text = job.result ?? "";
+  if (job.mode === "live" && job.call_id && liveCalls.finished(job.call_id, job)) return;
+  if ((job.mode === "live" || job.mode === "callback") && job.status === "done") {
+    try {
+      const id = addCallback(db, { task: job.task }, new Date());
+      setStatus(db, id, "ready", new Date(), { result: `${text}\n\n(He can say "continue" to keep working on this with the computer.)` });
+      return;
+    } catch {
+      /* too many call-backs waiting: send it instead */
+    }
+  }
+  notify(`${job.status === "done" ? "✅" : "⚠️"} ${job.task.slice(0, 80)}\n\n${text}${job.status === "done" ? "\n\n(Say \"continue\" to keep working on it.)" : ""}`);
+}
+agentJobs.onFinish = deliverJob;
+
 const tools = buildAgentTools({
   voice: toolDeps,
   ha: config.HA_TOKEN ? haClient(config.HA_URL, config.HA_TOKEN) : null,
+  vacuums: config.HA_TOKEN ? vacuumClient(config.HA_URL, config.HA_TOKEN) : null,
   print: printService,
   sendFile: sendFile(),
   mail: mailer,
@@ -45,6 +90,8 @@ const tools = buildAgentTools({
   profileLine,
   db,
   notify: (text) => notify(text),
+  jobs: agentJobs,
+  live: liveCalls,
 });
 
 const engine = config.AI_GATEWAY_API_KEY
@@ -88,4 +135,3 @@ export const assistant: { reply(key: string, channel: Channel, text: string, onP
   : null;
 
 export const assistantTools = tools;
-void path;

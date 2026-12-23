@@ -22,7 +22,8 @@ import { haClient, type HaClient } from "./ha";
 import { ALL_LIGHTS, LIGHTS, lightById } from "./lights";
 import type { PrintService } from "../print/service";
 import { describeOutcome, problemText } from "../print/telegram";
-import { acPage, camerasPage, homePage, lightsPage, printPage, tvPage } from "./page";
+import { acPage, camerasPage, homePage, lightsPage, printPage, tvPage, vacuumPage } from "./page";
+import { isDriveCommand, isVacuumAction, isVacuumSetting, vacuumById, vacuumClient, VacuumError, type VacuumClient } from "./vacuum";
 import { isTvKey } from "./tv";
 import { weekBusy, type DayBusy } from "./week";
 
@@ -48,6 +49,8 @@ export interface HomeDeps {
   /** The printer and scanner, and how a finished scan reaches the owner (Telegram). Without it the Print page says it isn't set up. */
   print?: { service: PrintService; sendScan: (pdf: Buffer, name: string, caption: string) => Promise<void>; sendEmail?: (to: string, pdf: Buffer, name: string, how: string) => Promise<void> } | null;
   publicDir?: string;
+  /** The Roborock vacuums. Without it the Vacuum page says they aren't set up. */
+  vacuums?: VacuumClient | null;
 }
 
 const JS = "text/javascript; charset=utf-8";
@@ -60,6 +63,7 @@ const ASSETS: Record<string, string> = {
   "cameras.js": JS,
   "ac.js": JS,
   "print.js": JS,
+  "vacuum.js": JS,
 };
 
 /** A camera picture is kept this long, so a few screens watching do not each ask the camera. */
@@ -88,6 +92,7 @@ export function createHomeApp(deps: HomeDeps): Hono {
   app.get("/cameras", (c) => c.html(camerasPage()));
   app.get("/ac", (c) => c.html(acPage()));
   app.get("/print", (c) => c.html(printPage()));
+  app.get("/vacuum", (c) => c.html(vacuumPage()));
 
   app.get("/assets/:file", (c) => {
     const name = c.req.param("file");
@@ -302,6 +307,70 @@ export function createHomeApp(deps: HomeDeps): Hono {
   });
   app.get("/api/cameras", (c) => c.json({ cameras: CAMERAS.map((cam) => ({ id: cam.id, name: cam.name })) }));
 
+  // The vacuums: their state and rooms, one checked command, and the map picture. Robots, actions and settings are names
+  // from vacuum.ts; rooms are numbers that must be on that robot's map. The page never sees an entity id or the token.
+  app.get("/api/vacuums", async (c) => {
+    const v = deps.vacuums;
+    if (!v) return c.json({ error: "The vacuums aren't set up" });
+    try {
+      const list = await v.list();
+      const rooms = await Promise.all(list.map((i) => v.rooms(i.id).catch(() => [])));
+      return c.json({ vacuums: list.map((i, k) => ({ ...i, rooms: rooms[k] })) });
+    } catch {
+      return c.json({ error: "Home Assistant isn't answering" });
+    }
+  });
+  app.post("/api/vacuum/:id", async (c) => {
+    if (!fromOurPage(c)) return c.json({ error: "bad request" }, 403);
+    const robot = vacuumById(c.req.param("id"));
+    if (!robot) return c.json({ error: "unknown vacuum" }, 404);
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const v = deps.vacuums;
+    if (!b || typeof b !== "object") return c.json({ error: "bad request" }, 400);
+    if (!v) return c.json({ error: "The vacuums aren't set up" }, 503);
+    let run: (() => Promise<void>) | null = null;
+    if (isVacuumAction(b.action)) run = () => v.action(robot.id, b.action as never);
+    else if (Array.isArray(b.rooms) && b.rooms.length > 0 && b.rooms.length <= 30 && b.rooms.every((r) => Number.isInteger(r))) {
+      const repeat = Number.isInteger(b.repeat) ? (b.repeat as number) : 1;
+      run = () => v.cleanRooms(robot.id, b.rooms as number[], repeat);
+    } else if (typeof b.fan === "string" && b.fan.length < 40) run = () => v.setFanSpeed(robot.id, b.fan as string);
+    else if (isVacuumSetting(b.setting) && typeof b.value === "string" && b.value.length < 40) run = () => v.setSetting(robot.id, b.setting as never, b.value as string);
+    else if (typeof b.routine === "string" && /^[a-z0-9_]{1,60}$/.test(b.routine)) run = () => v.runRoutine(robot.id, b.routine as string);
+    else if (typeof b.dnd === "boolean") run = () => v.setDoNotDisturb(robot.id, b.dnd as boolean);
+    else if (isDriveCommand(b.drive)) {
+      const ms = typeof b.ms === "number" && Number.isFinite(b.ms) ? b.ms : 600;
+      run = () => v.drive(robot.id, b.drive as never, ms);
+    }
+    if (!run) return c.json({ error: "bad request" }, 400);
+    try {
+      await run();
+    } catch (err) {
+      if (err instanceof VacuumError) return c.json({ error: err.message }, 400);
+      console.error(`[home] vacuum ${robot.id} command failed:`, (err as Error).message);
+      return c.json({ error: `The ${robot.name} didn't answer` }, 502);
+    }
+    if (!isDriveCommand(b.drive) || b.drive === "start" || b.drive === "end") console.log(`[home] vacuum ${robot.id} ${JSON.stringify(b).slice(0, 120)}`);
+    return c.json({ ok: true });
+  });
+  const maps = new Map<string, { at: number; type: string; body: ArrayBuffer }>();
+  app.get("/api/vacuum/:id/map", async (c) => {
+    const robot = vacuumById(c.req.param("id"));
+    if (!robot) return c.json({ error: "unknown vacuum" }, 404);
+    if (!deps.vacuums) return c.json({ error: "The vacuums aren't set up" }, 503);
+    let pic = maps.get(robot.id);
+    if (!pic || Date.now() - pic.at > 4000) {
+      try {
+        const got = await deps.vacuums.map(robot.id);
+        if (!got) return c.json({ error: "no map yet" }, 404);
+        pic = { at: Date.now(), ...got };
+        maps.set(robot.id, pic);
+      } catch {
+        if (!pic) return c.json({ error: "Map isn't available" }, 502);
+      }
+    }
+    return new Response(pic.body, { headers: { "Content-Type": pic.type, "Cache-Control": "no-store" } });
+  });
+
   return app;
 }
 
@@ -324,6 +393,7 @@ export const homeRoutes = createHomeApp({
     log: (m) => console.log(`[home] ${m}`),
   },
   ha: config.HA_TOKEN ? haClient(config.HA_URL, config.HA_TOKEN) : null,
+  vacuums: config.HA_TOKEN ? vacuumClient(config.HA_URL, config.HA_TOKEN) : null,
   acQueue: sharedAcQueue,
   print: scanTarget
     ? {

@@ -1,0 +1,103 @@
+# Saros 20: how many cleans one tank of clean water lasts.
+# Roborock never says how full the dock's clean-water tank is, only when it is empty. So: count the cleans (and the
+# area) after each refill, and when the tank reports empty, write that count to the history and start again.
+# Jarvis reads these helpers (fridge Vacuum page, and "how many cleans do we get from a tank?").
+#
+# - A clean counts when the robot reports it finished (its "last clean end" changes) and it covered at least 5 m².
+# - If the tank runs dry in the middle of a clean, half that clean goes to the old tank and half to the new one.
+# - The first empty only starts the count: the tank was already part-used when this went in (23 Dec 2026).
+# - Topping the tank up before it is empty makes that tank's number too high; the average evens it out.
+# History: newest first, "cleans:m²" per tank, at most 8, in input_text.saros_20_tank_history.
+
+input_number:
+  saros_20_cleans_since_refill:
+    name: Saros 20 cleans since refill
+    min: -1
+    max: 100
+    step: 0.5
+    mode: box
+    icon: mdi:counter
+  saros_20_area_since_refill:
+    name: Saros 20 area since refill
+    min: -1000
+    max: 10000
+    step: 0.1
+    mode: box
+    unit_of_measurement: m²
+    icon: mdi:texture-box
+
+input_text:
+  saros_20_tank_history:
+    name: Saros 20 tank history
+    max: 255
+    icon: mdi:water-sync
+
+input_boolean:
+  saros_20_tank_measuring:
+    name: Saros 20 tank count started
+    icon: mdi:water-check
+
+automation:
+  - id: saros_20_count_clean
+    alias: Saros 20 count a clean toward the water tank
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.saros_20_last_clean_end
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.state not in ['unknown', 'unavailable', '']
+             and trigger.to_state.state not in ['unknown', 'unavailable', '']
+             and trigger.to_state.state != trigger.from_state.state
+             and states('sensor.saros_20_cleaning_area') | float(0) >= 5 }}
+    actions:
+      - action: input_number.set_value
+        target: { entity_id: input_number.saros_20_cleans_since_refill }
+        data:
+          value: "{{ states('input_number.saros_20_cleans_since_refill') | float(0) + 1 }}"
+      - action: input_number.set_value
+        target: { entity_id: input_number.saros_20_area_since_refill }
+        data:
+          value: "{{ (states('input_number.saros_20_area_since_refill') | float(0) + states('sensor.saros_20_cleaning_area') | float(0)) | round(1) }}"
+
+  - id: saros_20_tank_empty
+    alias: Saros 20 clean water tank ran out
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.saros_20_dock_clean_water_box
+        from: "off"
+        to: "on"
+        for: "00:01:00"
+    variables:
+      mid_clean: "{{ is_state('binary_sensor.saros_20_cleaning', 'on') }}"
+      area_now: "{{ states('sensor.saros_20_cleaning_area') | float(0) if mid_clean else 0 }}"
+      cleans: "{{ states('input_number.saros_20_cleans_since_refill') | float(0) + (0.5 if mid_clean else 0) }}"
+      area: "{{ (states('input_number.saros_20_area_since_refill') | float(0) + area_now) | round(0) | int }}"
+      old: "{{ states('input_text.saros_20_tank_history') if states('input_text.saros_20_tank_history') not in ['unknown', 'unavailable'] else '' }}"
+    actions:
+      - if:
+          - condition: state
+            entity_id: input_boolean.saros_20_tank_measuring
+            state: "on"
+        then:
+          - action: input_text.set_value
+            target: { entity_id: input_text.saros_20_tank_history }
+            data:
+              value: >-
+                {{ ([cleans ~ ':' ~ area] + (old.split(',') | select('match', '^[0-9.]+:[0-9]+$') | list))[:8] | join(',') }}
+        else:
+          - action: input_boolean.turn_on
+            target: { entity_id: input_boolean.saros_20_tank_measuring }
+      # Start the new tank. A clean still running finishes on the new tank: it will add 1 and its whole area,
+      # so start at -0.5 and minus what it had done, leaving the new tank half of it and the rest of the area.
+      - action: input_number.set_value
+        target: { entity_id: input_number.saros_20_cleans_since_refill }
+        data:
+          value: "{{ -0.5 if mid_clean else 0 }}"
+      - action: input_number.set_value
+        target: { entity_id: input_number.saros_20_area_since_refill }
+        data:
+          value: "{{ -(area_now | float(0)) }}"

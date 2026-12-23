@@ -168,11 +168,18 @@ export function createEngine(deps: EngineDeps) {
     const messages: ChatMessage[] = [{ role: "system", content: deps.systemPrompt(channel, ctx.now, extra) }, ...c.history, { role: "user", content: text }];
     const turnStart = messages.length - 1; // the owner's message
     const alreadySaid = new Set<string>();
+    let retried = false;
     for (let step = 0; step < MAX_STEPS; step++) {
       const turn = await deps.gateway(messages, specs, onText);
       if (turn.toolCalls.length === 0) {
-        const said = (turn.content ?? "").trim() || "Sorry, I didn't get that.";
-        rememberTurn(c, [...messages.slice(turnStart), { role: "assistant", content: said }]);
+        // Now and then the model answers with nothing at all: ask it once more before giving up.
+        if (!(turn.content ?? "").trim() && !retried) {
+          retried = true;
+          messages.push({ role: "system", content: "Your last answer was empty. Answer his message now, or call a tool." });
+          continue;
+        }
+        const said = (turn.content ?? "").trim() || "Sorry, I didn't get that. Could you say it another way?";
+        rememberTurn(c, [...messages.slice(turnStart).filter((m) => m.role !== "system"), { role: "assistant", content: said }]);
         return said;
       }
       // Say what is being done, once per kind of step, before the tools run (a call is never silent while they work).

@@ -29,7 +29,8 @@ export function vapiCalls(opts: { apiKey: string; phoneNumberId: string; assista
           // the model answers instead, and its prompt (the alert variable below) says who it is and why it called.
           firstMessage: "",
           variableValues,
-          maxDurationSeconds: opts.maxSeconds ?? 180,
+          // A call-back may turn into more work ("continue", followed live), so it may run as long as a normal call.
+          maxDurationSeconds: variableValues.callback ? 1800 : (opts.maxSeconds ?? 180),
         },
       }),
       signal: AbortSignal.timeout(15_000),

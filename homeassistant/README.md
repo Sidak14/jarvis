@@ -54,6 +54,14 @@ ZHA formed a new Zigbee network ("recommended" setup). **No Zigbee devices are p
 Its entity is disabled in the entity registry, the dashboard shows it read-only, and `ha.sh call-service` refuses it.
 Do not re-enable it, do not use it in automations or scenes. The wall switch is unaffected.
 
+## Roborock vacuums (core integration)
+Added 23 Dec 2026 with the core `roborock` integration: cloud login with the Roborock account email plus a one-time code Roborock emails (region auto, it picked EU). One login brings both robots:
+- **Saros 20** (`vacuum.saros_20`, plus dock sensors, mop mode, and routine buttons `button.saros_20_vacuum_routine`, `_deep`, `_vac_followed_by_mop`).
+- **S6 MaxV** (`vacuum.roborock_s6_maxv`, map `image.roborock_s6_maxv_map1`). Room ids for `vacuum.send_command` `app_segment_clean`: 16 Meditation and living room, 17 Laundry, 18 Powder room, 19 Guest room, 20 Butlers room, 21 Guest Bathroom, 22 Kitchen and dining, 23 Game room.
+Both are on the Home dashboard under "Vacuums". Jarvis controls them too (src/fridge/vacuum.ts: the fridge Vacuum page, and the assistant's vacuum_* tools). Home Assistant reads a robot's rooms only while it is idle (it switches maps to read them), so a robot that is mid-clean shows no rooms until it finishes. There is no camera: Home Assistant can't play Roborock's live video. If the login expires, Home Assistant asks to re-authenticate (Settings > Devices & services > Roborock) and sends a new code to the same email.
+
+Water per tank: Roborock reports the dock's tanks only as OK / empty / full, never a level. packages/saros_water.yaml counts the Saros 20's cleans (and m²) between each time its clean-water tank runs out and keeps the last 8 tanks in `input_text.saros_20_tank_history`; Jarvis shows the average. The first empty after 23 Dec 2026 only starts the count, because the tank was part-used then.
+
 ## Meross plugs (custom integration)
 Installed by hand, not through HACS: `config/custom_components/meross_lan/`, **version 6.0.1** (from https://github.com/krahabb/meross_lan/releases/tag/v6.0.1). It is third-party code, so it is git-ignored and pinned here.
 To reinstall or upgrade: download the release source zip, replace the folder, `./ha.sh check-config`, `./ha.sh restart`, and read the issue tracker first (6.0.0 broke many plugs; 6.0.1 fixed most; some models still drop offline for ~30 s every so often, issue #743).

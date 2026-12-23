@@ -394,7 +394,7 @@ describe("places stay in Sydney", () => {
     });
     await maps.route("Castle Hill", "Blacktown Station");
     assert.equal((asked[0] as { rectangle: { low: { latitude: number } } }).rectangle.low.latitude, -34.4);
-    await assert.rejects(maps.route("Castle Hill", "Brisbane Station"), /isn't in the Sydney area/);
+    assert.equal((await maps.route("Castle Hill", "Brisbane Station")).minutes, 10, "places outside Sydney are found too");
   });
 });
 
@@ -416,10 +416,10 @@ describe("where the phone is", () => {
     assert.equal(resolvePlace(deps, "My location", now), "-33.73,151");
     assert.throws(() => resolvePlace(deps, "here", new Date("2026-12-14T03:00:00Z")), /70 minutes old/);
   });
-  it("coordinates work as a place, but only inside Sydney", async () => {
+  it("coordinates work as a place, anywhere", async () => {
     const maps = createMaps({ apiKey: "k", fetchFn: (async () => new Response(JSON.stringify({ routes: [{ duration: "600s", distanceMeters: 5000 }] }))) as typeof fetch });
     assert.equal((await maps.route("-33.73,151.0", "-33.8,151.1")).minutes, 10);
-    await assert.rejects(maps.route("-27.4,153.0", "-33.8,151.1"), /isn't in the Sydney area/);
+    assert.equal((await maps.route("-27.4,153.0", "-33.8,151.1")).minutes, 10);
   });
 });
 

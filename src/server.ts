@@ -16,6 +16,7 @@ import { registerBackup } from "./jobs/backup";
 import { registerHeartbeat } from "./jobs/heartbeat";
 import { registerSpotifyLikes } from "./jobs/spotify-likes";
 import { stopAllJobs } from "./runner";
+import { agentJobs } from "./agent";
 
 console.log("[jarvis] config:", JSON.stringify(redactedConfig()));
 
@@ -34,6 +35,7 @@ registerChats();
 registerBackup();
 
 const stopBot = startTelegramBot();
+agentJobs.recover(); // computer jobs cut off by a restart are watched again, delivered or carried on
 
 const server = serve({ fetch: app.fetch, hostname: HOST, port: config.PORT }, (info) => {
   console.log(`[jarvis] listening on http://${info.address}:${info.port}`);

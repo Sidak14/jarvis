@@ -55,9 +55,9 @@ export const KINDS: Record<string, { type: string; query: string }> = {
 export const MAP_KINDS = Object.keys(KINDS);
 
 /**
- * Every place the owner names is looked up with a preference for this box and must END UP inside it, so "Castle Hill" is the one in
- * Sydney and a place in Queensland is refused. It covers Greater Sydney (Hawkesbury and Penrith in the north-west, the Blue Mountains foothills, Sutherland and the
- * Royal National Park in the south) plus about 20 km all round. A place outside it is not found, and the assistant says so.
+ * Every place the owner names is looked up with a preference for this box, so "Castle Hill" is the one in Sydney; a place that is
+ * only found outside it (Brisbane Airport) is used as it is. The box covers Greater Sydney (Hawkesbury and Penrith in the north-west, the Blue Mountains foothills, Sutherland and the
+ * Royal National Park in the south) plus about 20 km all round.
  */
 export const SYDNEY_BOUNDS = { low: { latitude: -34.4, longitude: 150.3 }, high: { latitude: -33.2, longitude: 151.6 } };
 
@@ -77,7 +77,7 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
   }
   const waypoint = (w: string | { lat: number; lng: number }) => (typeof w === "string" ? { address: w } : { location: { latLng: { latitude: w.lat, longitude: w.lng } } });
 
-  /** A place name or address -> coordinates inside the Sydney box. Remembered for an hour (saved places do not move). */
+  /** A place name or address -> coordinates, preferring the Sydney box. Remembered for an hour (saved places do not move). */
   const found = new Map<string, { at: number; where: { lat: number; lng: number; label: string } }>();
   const inBox = (l: { latitude: number; longitude: number }) =>
     l.latitude >= SYDNEY_BOUNDS.low.latitude && l.latitude <= SYDNEY_BOUNDS.high.latitude && l.longitude >= SYDNEY_BOUNDS.low.longitude && l.longitude <= SYDNEY_BOUNDS.high.longitude;
@@ -86,7 +86,6 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
     const coords = /^(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)$/.exec(key);
     if (coords) {
       const where = { lat: Number(coords[1]), lng: Number(coords[2]), label: "your location" };
-      if (!inBox({ latitude: where.lat, longitude: where.lng })) throw new Error("your location isn't in the Sydney area");
       return where;
     }
     const hit = found.get(key);
@@ -94,8 +93,9 @@ export function createMaps(opts: { apiKey: string; fetchFn?: FetchFn }) {
     // A bias (not a restriction) finds street addresses properly; then only a result inside the box is accepted.
     const data = await post("https://places.googleapis.com/v1/places:searchText", { textQuery: text, locationBias: { rectangle: SYDNEY_BOUNDS }, maxResultCount: 5, regionCode: "AU" }, "places.location,places.displayName,places.formattedAddress");
     const list = (data.places as { location?: { latitude: number; longitude: number }; displayName?: { text?: string }; formattedAddress?: string }[] | undefined) ?? [];
-    const p = list.find((x) => x.location && inBox(x.location));
-    if (!p?.location) throw new Error(`"${text.slice(0, 60)}" isn't in the Sydney area`);
+    // Sydney first (a bias, so "Westfield" means the local one); anywhere else in the world is fine too (Brisbane Airport).
+    const p = list.find((x) => x.location && inBox(x.location)) ?? list.find((x) => x.location);
+    if (!p?.location) throw new Error(`I couldn't find "${text.slice(0, 60)}" on the map`);
     const where = { lat: p.location.latitude, lng: p.location.longitude, label: [p.displayName?.text, p.formattedAddress].filter(Boolean).join(", ").replace(/, Australia$/, "").slice(0, 100) };
     found.set(key, { at: Date.now(), where });
     return where;
