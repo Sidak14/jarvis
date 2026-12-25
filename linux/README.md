@@ -1,0 +1,69 @@
+# Jarvis on Ubuntu (moving off the Mac mini)
+
+Target: a Lenovo ThinkCentre Tiny (i5, 7th gen) running **Ubuntu 24.04 LTS Desktop**, user `mahendra`, repo at `~/jarvis`,
+logging in automatically to the **Ubuntu on Xorg** session (Claude Code's computer use controls that screen). Home Assistant,
+Beeper Server and Jarvis run as systemd *user* units with lingering on, so they start at boot; cloudflared is a system service.
+
+## What is different from the Mac
+
+| Mac | Ubuntu |
+|---|---|
+| `launchd/com.jarvis.server.plist` | `linux/systemd/jarvis.service` |
+| `homeassistant/com.homeassistant.core.plist` | `linux/systemd/homeassistant.service` |
+| `~/Library/LaunchAgents/com.jarvis.beeper-server.plist` | `linux/systemd/beeper-server.service` (Jarvis restarts it with `systemctl --user restart beeper-server`) |
+| `com.cloudflare.cloudflared` | `sudo cloudflared service install` (systemd `cloudflared.service`) |
+| Printing: `tools/pdf2pwg.swift` (CoreGraphics) | `src/print/render-linux.ts`: Ghostscript (PDF pages), ImageMagick (pictures), qpdf (joining scans); PWG encoding in `src/print/pwg.ts` |
+| Gym photos: `sips` | ImageMagick |
+| Backup copy: iCloud Drive by default | **No default: set `BACKUP_DIR`** to a folder synced off the box (e.g. rclone + Google Drive) |
+| Zigbee: `/dev/cu.usbserial-1420` | `/dev/serial/by-id/usb-Nabu_Casa_SkyConnect_...` (stable, whatever USB port) |
+| Restart Jarvis: kill the process on 8080 | same (systemd restarts it), or `systemctl --user restart jarvis` |
+
+Not ported: `npm run timeline:build` (the photo timeline generator) still uses Mac-only tools (`sips`, `avconvert`, `qlmanage`).
+The timeline it already built is just files in `data/`, so the page keeps working; rebuilding it needs a Mac.
+
+## Moving day
+
+1. **Install Ubuntu** (Desktop, user `mahendra`), turn on automatic login, turn Automatic Suspend off, pick *Ubuntu on Xorg* at
+   the login screen once, and in the BIOS set *After Power Loss* to *Power On*.
+2. **Clone and set up:**
+   ```sh
+   git clone https://github.com/Sidak14/jarvis.git ~/jarvis
+   cd ~/jarvis && bash linux/setup-ubuntu.sh
+   claude          # log in to Claude Code once
+   ```
+3. **Copy what is not in git** from the Mac (or from the latest backup archive: `RESTORE.txt` inside says where each file goes):
+   `~/jarvis/.env`, `~/jarvis/data/`, `~/jarvis/secrets/`, and Home Assistant's `config/secrets.yaml`, `config/.storage/` and
+   `config/zigbee.db`. For example, with the Mac still on the network:
+   ```sh
+   rsync -a mahendra@192.168.4.54:jarvis/{.env,data,secrets} ~/jarvis/
+   rsync -a mahendra@192.168.4.54:homeassistant/config/{secrets.yaml,.storage,zigbee.db} ~/jarvis/homeassistant/config/
+   ```
+   Then fix paths in `.env`: anything starting with `/Users/mahendra/` becomes `/home/mahendra/` (for example
+   `GOOGLE_SERVICE_ACCOUNT_FILE`), and set `BACKUP_DIR`.
+4. **Home Assistant:** use the same version as the Mac (`~/homeassistant/venv/bin/hass --version` there):
+   ```sh
+   ~/.local/bin/uv python install 3.14
+   ~/.local/bin/uv venv --python 3.14 ~/homeassistant/venv
+   ~/.local/bin/uv pip install --python ~/homeassistant/venv/bin/python homeassistant==<version>
+   ```
+   The Mac's DTR patch (`homeassistant/patches/serialx_dtr_low.sh`) is for macOS; try without it first. After the first start,
+   open ZHA's settings and pick the dongle again by its `/dev/serial/by-id/...` path (`ls /dev/serial/by-id/`).
+5. **Beeper Server:** unzip the official linux-x64 server build into `~/beeper-prod-test/app`, copy `~/beeper-prod-test/home`
+   from the Mac (it holds the sign-in), and check `ExecStart` in `~/.config/systemd/user/beeper-server.service`.
+6. **Cloudflare tunnel:** `sudo cloudflared service install <tunnel token>` (from the Cloudflare dashboard), or copy
+   `~/.cloudflared/` from the Mac to `/etc/cloudflared/` and run `sudo cloudflared service install`.
+7. **Switch over:** turn the Mac's services off (`sudo launchctl bootout system/com.jarvis.server`,
+   `sudo launchctl bootout system/com.homeassistant.core`, the Beeper agent and cloudflared), then in the router give the Lenovo
+   the Mac's reserved address **192.168.4.54**. Log out and in once (for the dialout group), then:
+   ```sh
+   systemctl --user start homeassistant beeper-server jarvis
+   curl -s http://127.0.0.1:8080/bypass/health
+   ```
+8. **Check:** a test print from Telegram (a PDF, a photo, double-sided), a scan, the fridge dashboard, a Beeper plan poll, and
+   `npm test`.
+
+## Day to day
+
+- Logs: `~/jarvis/logs/`, `~/homeassistant/logs/`, `journalctl --user -u beeper-server -f`, `journalctl -u cloudflared -f`.
+- Restart: `systemctl --user restart jarvis` (or `homeassistant`, `beeper-server`).
+- After `git pull`: `npm ci && npm run build && systemctl --user restart jarvis`.

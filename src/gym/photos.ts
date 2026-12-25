@@ -24,7 +24,7 @@ export const isPhotoFile = (name: string): boolean => /^[a-f0-9]{24}\.jpg$/.test
 
 /**
  * Check the image, shrink it (if bigger) to 1600 px on the long side as a JPEG (phone photos are several MB, and HEIC does not open in
- * every browser), and save it under a random name. Uses macOS `sips`. Returns the file name, or throws if it is not a usable image.
+ * every browser), and save it under a random name. Uses macOS `sips`, or ImageMagick on Linux. Returns the file name, or throws if it is not a usable image.
  */
 export async function savePhoto(bytes: Buffer): Promise<string> {
   const type = sniff(bytes);
@@ -36,11 +36,17 @@ export async function savePhoto(bytes: Buffer): Promise<string> {
   const output = path.join(PHOTO_DIR, `${id}.jpg`);
   fs.writeFileSync(input, bytes, { mode: 0o600 });
   try {
-    // -Z would also enlarge a small image, so only ask for it when the photo is bigger than the limit.
-    const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", input], { timeout: 30_000 });
-    const sizes = [...stdout.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1]));
-    const shrink = Math.max(...sizes) > MAX_SIDE ? ["-Z", String(MAX_SIDE)] : [];
-    await run("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "75", ...shrink, input, "--out", output], { timeout: 30_000 });
+    if (process.platform === "darwin") {
+      // -Z would also enlarge a small image, so only ask for it when the photo is bigger than the limit.
+      const { stdout } = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", input], { timeout: 30_000 });
+      const sizes = [...stdout.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1]));
+      const shrink = Math.max(...sizes) > MAX_SIDE ? ["-Z", String(MAX_SIDE)] : [];
+      await run("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "75", ...shrink, input, "--out", output], { timeout: 30_000 });
+    } else {
+      // ImageMagick (Ubuntu 24.04 ships version 6 as `convert`). "1600x1600>" only ever shrinks.
+      const cmd = await run("magick", ["-version"]).then(() => "magick", () => "convert");
+      await run(cmd, [`${input}[0]`, "-auto-orient", "-resize", `${MAX_SIDE}x${MAX_SIDE}>`, "-quality", "75", "-strip", `jpeg:${output}`], { timeout: 30_000 });
+    }
     if (!fs.existsSync(output)) throw new Error("no output");
   } catch {
     throw new Error("Could not read that photo. Try another one.");

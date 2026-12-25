@@ -1,0 +1,22 @@
+# Jarvis on Ubuntu: a systemd *user* unit (the Linux version of launchd/com.jarvis.server.plist).
+# Install: cp linux/systemd/*.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now jarvis
+# It runs as you (so Claude Code, the computer agent and `systemctl --user restart beeper-server` all work) and, with
+# `loginctl enable-linger $USER`, it starts at boot without anyone logging in.
+[Unit]
+Description=Jarvis server (127.0.0.1:8080)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/jarvis
+ExecStart=/usr/bin/node %h/jarvis/dist/server.js
+Restart=always
+RestartSec=5
+# The computer agent (Claude Code) controls the screen of the auto-login "Ubuntu on Xorg" session.
+Environment=DISPLAY=:0
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+StandardOutput=append:%h/jarvis/logs/server.out.log
+StandardError=append:%h/jarvis/logs/server.err.log
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,18 @@
+# Beeper Server (production build) on Ubuntu: a systemd *user* unit, replacing ~/Library/LaunchAgents/com.jarvis.beeper-server.plist.
+# Unzip Beeper's official *linux-x64* server build into ~/beeper-prod-test/app. CHECK ExecStart: point it at the server
+# executable inside that folder (the file name can differ between Beeper releases). It keeps its own data in ~/beeper-prod-test/home
+# and listens on 127.0.0.1:23373. Jarvis restarts it with `systemctl --user restart beeper-server` when it stops answering.
+[Unit]
+Description=Beeper Server (127.0.0.1:23373)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/beeper-prod-test/app
+ExecStart=%h/beeper-prod-test/app/beeper-server
+Environment=HOME=%h/beeper-prod-test/home
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
