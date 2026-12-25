@@ -4,7 +4,7 @@
 #   ./ha.sh states [text]                       list entities (optionally only those containing "text")
 #   ./ha.sh call-service domain service [json]  e.g. ./ha.sh call-service switch turn_on '{"entity_id":"switch.x"}'
 #   ./ha.sh reload [automation|script|scene|core|all]   reload YAML without a restart
-#   ./ha.sh restart                             restart Home Assistant (launchd brings it back)
+#   ./ha.sh restart                             restart Home Assistant (launchd or systemd brings it back)
 #   ./ha.sh check-config                        validate the config files (run before reload/restart)
 #   ./ha.sh logs [lines]                        tail the Home Assistant log
 

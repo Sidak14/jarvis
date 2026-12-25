@@ -5,7 +5,7 @@ import type { MailMessage } from "../mail/smtp";
 import { buildBackup, sydneyDate } from "./build";
 import { hasBackup, oldBackups, type Mailbox } from "./imap";
 
-// The monthly backup, start to finish. The order is the safety: build and check the archive, save it to iCloud Drive, email it,
+// The monthly backup, start to finish. The order is the safety: build and check the archive, save it to the backup folder, email it,
 // see the new email in the mailbox, and only then move LAST month's backup emails to the Trash. If any step fails nothing is
 // deleted (so there is always at least one good copy), and the job fails so the dashboard and Telegram say so.
 
@@ -22,7 +22,7 @@ export interface BackupDeps {
   mail: ((m: MailMessage) => Promise<void>) | null;
   owner: string | undefined;
   mailbox: Mailbox | null;
-  /** The iCloud Drive folder. Its parent must already exist (so a signed-out Mac doesn't quietly make a plain local folder). */
+  /** The synced backup folder (iCloud Drive on a Mac). Its parent must already exist (so a signed-out or unmounted drive doesn't quietly become a plain local folder). */
   saveDir: string | null;
   notify?: (text: string) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -45,10 +45,10 @@ export async function runBackup(deps: BackupDeps, opts: BackupOptions = {}): Pro
     for (const n of built.notes) log(n);
     log(`archive built and checked: ${mb} MB`);
 
-    // 1. iCloud Drive
+    // 1. the backup folder
     let saved = false;
     if (deps.saveDir) {
-      if (!fs.existsSync(path.dirname(deps.saveDir))) problems.push("couldn't save to iCloud Drive: it isn't available on this Mac");
+      if (!fs.existsSync(path.dirname(deps.saveDir))) problems.push(`couldn't save to the backup folder: ${path.dirname(deps.saveDir)} isn't there (is the synced drive signed in or mounted?)`);
       else {
         try {
           fs.mkdirSync(deps.saveDir, { recursive: true });
@@ -56,17 +56,17 @@ export async function runBackup(deps: BackupDeps, opts: BackupOptions = {}): Pro
           fs.copyFileSync(built.file, dest);
           if (fs.statSync(dest).size !== built.bytes) throw new Error("the copy is the wrong size");
           saved = true;
-          log(`saved to iCloud Drive: ${path.basename(dest)}`);
+          log(`saved to the backup folder: ${path.basename(dest)}`);
           const all = fs.readdirSync(deps.saveDir).filter((f) => NAME.test(f)).sort();
           for (const old of all.slice(0, Math.max(0, all.length - KEEP_IN_DRIVE))) {
             fs.rmSync(path.join(deps.saveDir, old));
-            log(`removed ${old} from iCloud Drive (keeping the latest ${KEEP_IN_DRIVE})`);
+            log(`removed ${old} from the backup folder (keeping the latest ${KEEP_IN_DRIVE})`);
           }
         } catch (err) {
-          problems.push(`couldn't save to iCloud Drive: ${(err as Error).message}`);
+          problems.push(`couldn't save to the backup folder: ${(err as Error).message}`);
         }
       }
-    } else problems.push("no iCloud Drive folder is set");
+    } else problems.push("no backup folder is set (BACKUP_DIR in .env)");
 
     // 2. the email
     let emailed = false;
@@ -78,7 +78,7 @@ export async function runBackup(deps: BackupDeps, opts: BackupOptions = {}): Pro
           await deps.mail({
             to: deps.owner,
             subject: `Jarvis backup ${date}: everything`,
-            text: `The monthly Jarvis backup: your secrets and settings, the database (without the plan tables), the photo timeline page and thumbnails, and the Home Assistant pairings. NOT encrypted: anyone who can open this email can use every key in it.\n\nOpen it with: tar xzf ${path.basename(built.file)}\nRESTORE.txt inside says where each file goes. A copy is also in iCloud Drive (Jarvis Backups). Next month's backup moves this email to the Trash.`,
+            text: `The monthly Jarvis backup: your secrets and settings, the database (without the plan tables), the photo timeline page and thumbnails, and the Home Assistant pairings. NOT encrypted: anyone who can open this email can use every key in it.\n\nOpen it with: tar xzf ${path.basename(built.file)}\nRESTORE.txt inside says where each file goes. A copy is also in the backup folder (${deps.saveDir ?? "not set"}). Next month's backup moves this email to the Trash.`,
             attachment: { filename: path.basename(built.file), data: fs.readFileSync(built.file), contentType: "application/gzip" },
           });
           emailed = true;
@@ -114,7 +114,7 @@ export async function runBackup(deps: BackupDeps, opts: BackupOptions = {}): Pro
       }
     }
 
-    const summary = `${emailed ? "emailed" : "not emailed"}, ${saved ? "saved to iCloud Drive" : "NOT saved to iCloud Drive"}${trashed ? `, ${trashed} old email(s) trashed` : ""} (${mb} MB)`;
+    const summary = `${emailed ? "emailed" : "not emailed"}, ${saved ? "saved to the backup folder" : "NOT saved to the backup folder"}${trashed ? `, ${trashed} old email(s) trashed` : ""} (${mb} MB)`;
     if (problems.length) {
       const why = `${problems.join("; ")}. (${summary})`;
       deps.notify?.(`⚠️ Backup ${date} had a problem: ${why}`);

@@ -3,20 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ROOT } from "../config";
+import { mergePdfsLinux, renderLinux, type Rendered } from "./render-linux";
 
-// The helper that turns a PDF or a picture into what the printer accepts, and measures the colour in it (tools/pdf2pwg.swift).
-// It is compiled the first time it is needed (a few seconds), and again when its source changes.
+// The helper that turns a PDF or a picture into what the printer accepts, and measures the colour in it.
+// On a Mac: tools/pdf2pwg.swift, compiled the first time it is needed (a few seconds), and again when its source changes.
+// Anywhere else (the Ubuntu box): Ghostscript, ImageMagick and qpdf, see render-linux.ts.
+
+export type { Rendered };
+const MAC = process.platform === "darwin";
 
 const run = promisify(execFile);
 const SOURCE = path.join(ROOT, "tools", "pdf2pwg.swift");
 const BINARY = path.join(ROOT, "data", "bin", "pdf2pwg");
-
-export interface Rendered {
-  pages: number;
-  /** Share of the sampled pixels that are coloured, over all pages; and on the most colourful page. */
-  colorFraction: number;
-  maxPageColorFraction: number;
-}
 
 let building: Promise<void> | null = null;
 export async function ensureTool(): Promise<string> {
@@ -35,6 +33,7 @@ export async function ensureTool(): Promise<string> {
 
 /** Render `input` to PWG raster at `output`. Colour or grey; `duplex` turns back sides the way this printer wants them. */
 export async function render(input: string, output: string, color: boolean, duplex: boolean): Promise<Rendered> {
+  if (!MAC) return renderLinux(input, output, color, duplex, 300);
   const bin = await ensureTool();
   const { stdout } = await run(bin, [input, output, color ? "color" : "gray", duplex ? "1" : "0", "300"], { timeout: 240_000, maxBuffer: 1 << 20 });
   const r = JSON.parse(stdout.trim().split("\n").pop() ?? "{}") as Partial<Rendered>;
@@ -44,6 +43,7 @@ export async function render(input: string, output: string, color: boolean, dupl
 
 /** Join several PDFs into one. */
 export async function mergePdfs(inputs: string[], output: string): Promise<void> {
+  if (!MAC) return mergePdfsLinux(inputs, output);
   const bin = await ensureTool();
   await run(bin, ["--merge", output, ...inputs], { timeout: 120_000 });
 }

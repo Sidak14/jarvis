@@ -138,17 +138,17 @@ describe("running the backup", () => {
     return { base, sent, trashed, told, icloud, box };
   }
 
-  it("builds, saves to iCloud, emails once, and trashes only last month's emails", async () => {
+  it("builds, saves to the backup folder, emails once, and trashes only last month's emails", async () => {
     const t = deps();
     const summary = await runBackup(t.base);
-    assert.match(summary, /^emailed, saved to iCloud Drive, 2 old email\(s\) trashed/);
+    assert.match(summary, /^emailed, saved to the backup folder, 2 old email\(s\) trashed/);
     assert.deepEqual(t.sent, ["Jarvis backup 2027-01-02: everything"], "one email, not three");
     assert.deepEqual(t.trashed, [[1, 2]]);
     assert.deepEqual(fs.readdirSync(path.join(t.icloud, "Jarvis Backups")), ["jarvis-backup-2027-01-02.tar.gz"]);
     assert.match(t.told[0], /Backup 2027-01-02/);
   });
 
-  it("keeps only the latest 12 in iCloud", async () => {
+  it("keeps only the latest 12 in the backup folder", async () => {
     const t = deps();
     const dir = path.join(t.icloud, "Jarvis Backups");
     fs.mkdirSync(dir);
@@ -166,12 +166,12 @@ describe("running the backup", () => {
     await assert.rejects(runBackup(t.base), /couldn't send the email: the mail server stopped answering/);
     assert.deepEqual(t.trashed, []);
     assert.match(t.told[0], /had a problem/);
-    assert.ok(fs.existsSync(path.join(t.icloud, "Jarvis Backups")), "it was still saved to iCloud");
+    assert.ok(fs.existsSync(path.join(t.icloud, "Jarvis Backups")), "it was still saved to the backup folder");
   });
 
-  it("deletes nothing when iCloud Drive isn't there", async () => {
+  it("deletes nothing when the backup folder's drive isn't there", async () => {
     const t = deps({ saveDir: "/nonexistent-parent/Jarvis Backups" });
-    await assert.rejects(runBackup(t.base), /iCloud Drive/);
+    await assert.rejects(runBackup(t.base), /backup folder/);
     assert.deepEqual(t.trashed, []);
   });
 

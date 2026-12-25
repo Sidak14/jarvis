@@ -10,7 +10,7 @@ Personal assistant server: Hono + better-sqlite3 + croner + zod, TypeScript on N
   (status, duration, captured log). A failing job never crashes the server.
 - `src/jobs/` job definitions. `heartbeat` runs every 5 minutes.
 - `src/app.ts` routes. `src/server.ts` entry point, binds to `127.0.0.1:8080` only.
-- `launchd/` service plist.
+- `launchd/` service plist (Mac). `linux/` the Ubuntu setup: systemd units, `setup-ubuntu.sh`, and the move guide (`linux/README.md`).
 
 ## Setup
 
@@ -62,6 +62,9 @@ Call it from `src/server.ts`, rebuild, restart.
 process (launchd relaunches it), or `sudo launchctl kickstart -k system/com.jarvis.server`.
 Logs go to `logs/`. The Cloudflare tunnel runs separately as `com.cloudflare.cloudflared`
 and maps the public hostname to `http://127.0.0.1:8080`.
+
+**On Ubuntu** the same jobs are systemd user units in `linux/systemd/` (`jarvis`, `homeassistant`, `beeper-server`), installed by
+`linux/setup-ubuntu.sh`; restart with `systemctl --user restart jarvis`. See `linux/README.md` for the full move from the Mac.
 
 ## Spotify auto-like
 
@@ -288,7 +291,7 @@ to, adds them to your Google Calendar. `/plans` shows everything.
 ### Beeper repairs itself (`src/plans/beeper-heal.ts`)
 
 If Beeper cannot be read, `plans-poll` stays quiet for the first two checks (5 minutes apart). On the third failure in a row it
-repairs Beeper Server: restarts it if it does not answer (`launchctl kickstart`), signs in again with `BEEPER_EMAIL` (Beeper emails a
+repairs Beeper Server: restarts it if it does not answer (`launchctl kickstart` on the Mac, `systemctl --user restart beeper-server` on Linux), signs in again with `BEEPER_EMAIL` (Beeper emails a
 code, read from the subject line in Gmail, read-only, only mail from Beeper in the last hour), verifies the Server with
 `BEEPER_RECOVERY_KEY`, waits for the first sync, then saves the new token to `.env` and starts using it (no restart). At most 2
 repairs a day. Telegram only hears about it if the repair FAILED (which step, and what is needed); a repair that worked is silent
@@ -366,11 +369,11 @@ the plan tables** (the calendar already has confirmed plans; the chat text belon
 thumbnails and `timeline.json` (not the full-size photos: `npm run timeline:build` makes them again from the originals), and the Home Assistant pairings (`.storage`,
 `zigbee.db`). `RESTORE.txt` inside says where each file goes. **It is not encrypted.**
 
-- It is saved to **iCloud Drive / Jarvis Backups** (the latest 12 are kept; `BACKUP_DIR` changes the folder) and emailed to `MAIL_USER`.
-- **Old emails:** only after the new archive was built and checked, saved to iCloud, emailed, and seen in the mailbox, Jarvis moves
+- It is saved to the backup folder, **iCloud Drive / Jarvis Backups** on a Mac (the latest 12 are kept; `BACKUP_DIR` changes the folder, and on Linux it must be set, e.g. to an rclone-synced Google Drive folder) and emailed to `MAIL_USER`.
+- **Old emails:** only after the new archive was built and checked, saved to the backup folder, emailed, and seen in the mailbox, Jarvis moves
   *earlier months'* "Jarvis backup <date>: ..." emails (from and to you, nothing else) to the Gmail **Trash** (kept 30 days by Gmail) over
   IMAP with the same app password. If any step fails it deletes nothing, the job shows as failed, and Telegram says why.
-- A backup too big for Gmail (over 17 MB) is still saved to iCloud and the job reports it.
+- A backup too big for Gmail (over 17 MB) is still saved to the backup folder and the job reports it.
 
 ## Home screen (Samsung Family Hub): `/dashboard`
 
@@ -406,9 +409,9 @@ It is linked from the main page's nav ("Dashboard"). `/fridge` redirects to it.
 
 ## Print and scan (Brother MFC-L8690CDW)
 `PRINTER_HOST=192.168.4.24` in `.env` turns it on (`src/print/`). Two ways in:
-- **Telegram:** send the bot a PDF or picture, then reply to it with "print it". Choices are read from your words (the AI model reads them as data and can only answer with copies, colour and sides; plain rules take over if it fails): default 1 copy, double-sided, and colour only when the file has pictures or colour (measured, not guessed: `tools/pdf2pwg.swift` counts the coloured pixels), otherwise black and white. A caption that says "print" prints straight away. "scan" (or `/scan`, add "black and white" / "both sides") scans and sends the PDF back on Telegram.
+- **Telegram:** send the bot a PDF or picture, then reply to it with "print it". Choices are read from your words (the AI model reads them as data and can only answer with copies, colour and sides; plain rules take over if it fails): default 1 copy, double-sided, and colour only when the file has pictures or colour (measured, not guessed: the renderer counts the coloured pixels), otherwise black and white. A caption that says "print" prints straight away. "scan" (or `/scan`, add "black and white" / "both sides") scans and sends the PDF back on Telegram.
 - **Dashboard:** the Print tab at `/dashboard/print` uploads a file with the same choices, and has a Scan button that sends the result to Telegram.
-How it talks to the printer: printing is an IPP `Print-Job` (port 631) of PWG raster (the Brother does not take PDF, so `tools/pdf2pwg.swift` renders PDF/pictures to A4 raster; it is compiled to `data/bin/pdf2pwg` the first time, a few seconds). Scanning is eSCL over HTTP (port 80): the document feeder if it has paper, otherwise the glass. Limits: PDFs and pictures only (JPEG, PNG, HEIC, GIF, TIFF), 20 copies, 100 sheets and 25 MB per request; received files are kept two weeks in `data/print/`. Anyone who can open `/dashboard` (home network or an allowed login) can print and scan from that page.
+How it talks to the printer: printing is an IPP `Print-Job` (port 631) of PWG raster (the Brother does not take PDF, so PDF/pictures are rendered to A4 raster: on a Mac by `tools/pdf2pwg.swift`, compiled to `data/bin/pdf2pwg` the first time, a few seconds; on Linux by Ghostscript/ImageMagick with the PWG encoding in `src/print/pwg.ts`, and scans are joined with qpdf). Scanning is eSCL over HTTP (port 80): the document feeder if it has paper, otherwise the glass. Limits: PDFs and pictures only (JPEG, PNG, HEIC, GIF, TIFF), 20 copies, 100 sheets and 25 MB per request; received files are kept two weeks in `data/print/`. Anyone who can open `/dashboard` (home network or an allowed login) can print and scan from that page.
 Not done: Word/Excel files (save them as PDF first).
 
 ## Voice (phone calls with Jarvis: Vapi + Twilio)
@@ -508,7 +511,7 @@ locks and shows the final result. Code is in `src/gym/` (`gym.ts` rules, `page.t
   in a signed cookie for 30 days (changing the password logs everyone out). Wrong guesses are limited to 10 per 10 minutes per
   visitor. Without `GYM_PASSWORD` the page is off (404).
 - It is public through the `/bypass/*` policy. The old `/gym-challenge` address redirects here.
-- Photos are saved shrunk to JPEG in `data/gym/` (uses macOS `sips`), max 12 MB each. Writes are same-site only and rate limited
+- Photos are saved shrunk to JPEG in `data/gym/` (uses macOS `sips`, or ImageMagick on Linux), max 12 MB each. Writes are same-site only and rate limited
   per visitor (60 changes, 10 photos, per 10 minutes).
 - A PR is a lift whose estimated one-rep max (Epley) beats that person's earlier ones for the same exercise; the first lift of an
   exercise only sets the bar.

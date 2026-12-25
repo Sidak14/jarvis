@@ -49,9 +49,13 @@ const COOLDOWN_NEEDS_ME_MS = 6 * 60 * 60 * 1000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Ask launchd to restart Beeper Server (its LaunchAgent: com.jarvis.beeper-server). */
+/** Restart Beeper Server: launchd's LaunchAgent com.jarvis.beeper-server on a Mac, the systemd user unit beeper-server on Linux. */
 const restartBeeperServer = () =>
-  new Promise<void>((resolve) => execFile("launchctl", ["kickstart", "-k", `gui/${process.getuid?.() ?? 501}/com.jarvis.beeper-server`], () => resolve()));
+  new Promise<void>((resolve) =>
+    process.platform === "darwin"
+      ? execFile("launchctl", ["kickstart", "-k", `gui/${process.getuid?.() ?? 501}/com.jarvis.beeper-server`], () => resolve())
+      : execFile("systemctl", ["--user", "restart", "beeper-server.service"], () => resolve()),
+  );
 
 /** Try the repair, at most twice a day. */
 async function repairBeeper(log: (m: string) => void): Promise<HealResult> {

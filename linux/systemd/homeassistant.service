@@ -1,0 +1,20 @@
+# Home Assistant Core on Ubuntu: a systemd *user* unit (the Linux version of homeassistant/com.homeassistant.core.plist).
+# Your user must be in the dialout group to open the Zigbee dongle: sudo usermod -aG dialout $USER (then log out and in).
+[Unit]
+Description=Home Assistant Core (0.0.0.0:8123)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/homeassistant
+ExecStart=%h/homeassistant/venv/bin/hass -c %h/homeassistant/config --log-file %h/homeassistant/logs/home-assistant.log --log-rotate-days 7
+Restart=always
+RestartSec=10
+Environment=PATH=%h/homeassistant/venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LANG=en_AU.UTF-8
+Environment=UV_CACHE_DIR=%h/homeassistant/.uv-cache
+StandardOutput=append:%h/homeassistant/logs/stdout.log
+StandardError=append:%h/homeassistant/logs/stderr.log
+
+[Install]
+WantedBy=default.target
