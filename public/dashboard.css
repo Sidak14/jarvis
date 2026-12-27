@@ -283,3 +283,10 @@ button.expand[aria-expanded="true"] span { display: inline-block; transform: rot
 .tri-label { font-size: var(--t-sm); color: var(--muted); white-space: nowrap; }
 .tri-label[data-state="coming"] { color: var(--ok); font-weight: 600; }
 .tri-label[data-state="not_coming"] { color: var(--error); font-weight: 600; }
+
+/* ---- wide screens (a full-screen 1920x1080 display): use the width, so tables fit without scrolling sideways */
+@media (min-width: 1500px) {
+  .topbar-in, .page { max-width: 1760px; }
+  .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

@@ -68,6 +68,8 @@ const ASSETS: Record<string, string> = {
 
 /** A camera picture is kept this long, so a few screens watching do not each ask the camera. */
 const SNAPSHOT_MS = 1500;
+/** The cameras send 3072x2048, which is 24 MB each once unpacked by the browser: far more than the page shows. */
+const SNAPSHOT_SIZES = { small: { width: 960, height: 640 }, big: { width: 1920, height: 1280 } };
 
 export function createHomeApp(deps: HomeDeps): Hono {
   const app = new Hono();
@@ -294,11 +296,13 @@ export function createHomeApp(deps: HomeDeps): Hono {
     const camera = cameraById(c.req.param("id"));
     if (!camera) return c.json({ error: "unknown camera" }, 404);
     if (!deps.ha) return c.json({ error: "Home Assistant isn't set up" }, 503);
-    let picture = pictures.get(camera.id);
+    const size = c.req.query("size") === "big" ? "big" : "small";
+    const key = `${camera.id}:${size}`;
+    let picture = pictures.get(key);
     if (!picture || Date.now() - picture.at > SNAPSHOT_MS) {
       try {
-        picture = { at: Date.now(), ...(await deps.ha.snapshot(camera.entity)) };
-        pictures.set(camera.id, picture);
+        picture = { at: Date.now(), ...(await deps.ha.snapshot(camera.entity, SNAPSHOT_SIZES[size])) };
+        pictures.set(key, picture);
       } catch {
         if (!picture) return c.json({ error: "Camera isn't answering" }, 502);
       }

@@ -1,0 +1,13 @@
+# The screen over VNC, on this computer only (see linux/screen-vnc.sh). Starts with the desktop session, stops with it.
+[Unit]
+Description=Screen over VNC (127.0.0.1:5900)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/jarvis/linux/screen-vnc.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

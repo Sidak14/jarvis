@@ -58,6 +58,17 @@ systemctl --user daemon-reload
 systemctl --user enable jarvis.service homeassistant.service beeper-server.service
 sudo loginctl enable-linger "$USER"
 
+echo "== cameras full screen at login"
+mkdir -p "$HOME/.config/autostart"
+sed "s|@HOME@|$HOME|" linux/autostart/jarvis-cameras.desktop > "$HOME/.config/autostart/jarvis-cameras.desktop"
+
+echo "== screen always on: no blanking, lock or sleep (it shows the cameras)"
+gsettings set org.gnome.desktop.session idle-delay 0
+gsettings set org.gnome.desktop.screensaver lock-enabled false
+gsettings set org.gnome.desktop.screensaver idle-activation-enabled false
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing
+gsettings set org.gnome.settings-daemon.plugins.power idle-dim false
+
 cat <<'NEXT'
 
 Done. Still to do by hand (linux/README.md has the details):

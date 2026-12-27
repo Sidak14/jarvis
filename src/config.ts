@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 
@@ -118,6 +119,12 @@ const schema = z.object({
     .string()
     .default("")
     .transform((v) => v.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)),
+
+  // This computer's screen in the browser (VNC through its own Cloudflare Access hostname; linux/README.md). Set = a "Server screen" link in the nav.
+  SCREEN_URL: z.url({ protocol: /^https$/ }).optional(),
+
+  // The iCloud login and its Python (pyicloud), for Find My (tools/icloud/, src/location/findmy.ts). Missing folder = Find My is off.
+  ICLOUD_DIR: z.string().min(1).default(path.join(os.homedir(), ".local", "opt", "pyicloud")),
 
   // Voice: phone calls with Jarvis through Vapi + Twilio (see README "Voice"). Everything here is optional until you set it up.
   VOICE_ENABLED: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),

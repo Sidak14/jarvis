@@ -498,6 +498,11 @@ describe("page shell and components", () => {
     assert.match(html, /<title>Overview · Jarvis<\/title>/);
     assert.match(html, /Sydney time/);
   });
+  it("links to the server's screen in a new tab when it is set up", () => {
+    const page = (screen: boolean) => PageLayout({ title: "Overview", active: "overview", body: h`<p>hi</p>`, now: NOW, screen });
+    assert.match(page(true), /<a href="\/screen" target="_blank" rel="noopener noreferrer">Server screen<\/a>/);
+    assert.doesNotMatch(page(false), /Server screen/);
+  });
   it("tables are real tables with a caption, labelled cells for the stacked mobile layout, and an empty state", () => {
     const table = DataTable({ caption: "Things", columns: [{ label: "Name", sort: "text" }, { label: "Amount", align: "right", sort: "num" }], rows: [{ cells: ["a", { html: h`<b>1</b>`, sort: 1 }] }], empty: h`<p>none</p>` }).toString();
     assert.match(table, /<caption>Things<\/caption>/);

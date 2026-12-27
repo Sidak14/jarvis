@@ -67,3 +67,17 @@ The timeline it already built is just files in `data/`, so the page keeps workin
 - Logs: `~/jarvis/logs/`, `~/homeassistant/logs/`, `journalctl --user -u beeper-server -f`, `journalctl -u cloudflared -f`.
 - Restart: `systemctl --user restart jarvis` (or `homeassistant`, `beeper-server`).
 - After `git pull`: `npm ci && npm run build && systemctl --user restart jarvis`.
+- Cameras screen: at login `linux/cameras-kiosk.sh` opens the Cameras page full screen on the Lenovo's display. Alt+F4 closes it,
+  running the script opens it again (if Firefox crashes or is killed, the script reopens it by itself), and deleting `~/.config/autostart/jarvis-cameras.desktop` stops it opening at login.
+
+## Screen from anywhere
+
+The Lenovo's real screen, in any browser, with no app: phone → Cloudflare Access login → desktop.
+
+- `screen-vnc.service` (user unit, `linux/screen-vnc.sh`) runs x11vnc on `127.0.0.1:5900` only, with **no password**: Cloudflare
+  Access is the only lock, so removing that application (or widening its emails) opens the desktop. It starts with the desktop session, so after a reboot
+  someone has to log in at the machine unless automatic login is on.
+- x11vnc: `sudo apt install x11vnc`. Without it the script uses a copy unpacked in `~/.local/opt/x11vnc`, which apt does **not** update.
+- Cloudflare Zero Trust, in this order: (1) a self-hosted Access application for the hostname, allowing **only the owner's email**, with
+  browser rendering set to VNC; (2) the tunnel's public hostname: type **TCP**, URL `localhost:5900`.
+- `SCREEN_URL=https://<hostname>` in `.env` adds the "Server screen" link to the nav (not to the fridge's `/dashboard`).

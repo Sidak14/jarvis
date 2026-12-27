@@ -341,8 +341,8 @@ function fakeHa() {
     async acSet(cmd) {
       acCommands.push(cmd);
     },
-    async snapshot(entity) {
-      snapshots.push(entity);
+    async snapshot(entity, size) {
+      snapshots.push(`${entity} ${size.width}x${size.height}`);
       return { type: "image/jpeg", body: new TextEncoder().encode("jpeg-bytes").buffer as ArrayBuffer };
     },
   };
@@ -527,7 +527,9 @@ describe("home screen routes", () => {
     assert.equal(one.headers.get("content-type"), "image/jpeg");
     assert.equal(await one.text(), "jpeg-bytes");
     await app.request("/api/camera/cam1", { headers: IN });
-    assert.deepEqual(snapshots, [CAMERAS[0].entity], "the second look came from the short keep");
+    assert.deepEqual(snapshots, [`${CAMERAS[0].entity} 960x640`], "the second look came from the short keep");
+    await app.request("/api/camera/cam1?size=big", { headers: IN });
+    assert.equal(snapshots[1], `${CAMERAS[0].entity} 1920x1280`, "one camera on its own is sharper, and kept apart from the small one");
     assert.equal((await app.request("/api/camera/camera.dahua_mediaprofile_channel2_substream1", { headers: IN })).status, 404);
     assert.equal((await app.request("/api/camera/nope", { headers: IN })).status, 404);
   });

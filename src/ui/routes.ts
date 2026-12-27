@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
 import { dashboardAccess } from "../access";
-import { ROOT } from "../config";
+import { config, ROOT } from "../config";
 import { settings } from "../settings";
 import { jobSchedules } from "../runner";
 import { checkCron } from "../settings/cron";
@@ -29,6 +29,9 @@ uiRoutes.get("/", dashboardAccess, (c) => {
   const ctx = liveContext();
   return c.html(appendToPage(overviewPage(buildOverview(ctx), ctx.now), SettingsPanel({ group: "ai", back: "/", flash: flashFrom(c.req.query()) })));
 });
+
+// This computer's screen, on its own Cloudflare Access hostname (linux/README.md, "Screen from anywhere").
+uiRoutes.get("/screen", dashboardAccess, (c) => (config.SCREEN_URL ? c.redirect(config.SCREEN_URL) : c.notFound()));
 
 // Calls: the voice assistant's spend, calls and tools (summaries only).
 uiRoutes.get("/calls", dashboardAccess, (c) => {

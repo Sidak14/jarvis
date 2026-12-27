@@ -8,22 +8,23 @@
   var titleEl = document.getElementById("cam-title");
   var GRID_MS = 3000; // pause between pictures in the grid
   var BIG_MS = 1200; // ...and when one is big
+  var RELOAD_MS = 60 * 60 * 1000; // a page left open all day starts afresh every hour, which frees whatever the browser kept
   var open = null; // the camera shown big, or null
   var cams = [];
 
-  /** Keeps `img` showing the latest picture of camera `id`: load the next one off-screen, swap it in, wait, repeat. */
-  function keepFresh(img, id, wait, paused) {
+  /** Keeps `img` showing the latest picture of camera `id`: load, wait, load the next one into the same <img>. No off-screen copy:
+      Firefox held on to those, and after some hours the page had eaten all the memory. Browsers show the old picture until the new one is in. */
+  function keepFresh(img, id, size, wait, paused) {
     var stopped = false;
     function next() {
       if (stopped) return;
       if (document.hidden || (paused && paused())) { setTimeout(next, 500); return; }
-      var loader = new Image();
-      loader.onload = function () { if (!stopped) { img.src = loader.src; img.className = "cam-img live"; } setTimeout(next, wait()); };
-      loader.onerror = function () { if (!stopped) img.className = "cam-img dead"; setTimeout(next, 5000); };
-      loader.src = "/dashboard/api/camera/" + id + "?t=" + Date.now();
+      img.src = "/dashboard/api/camera/" + id + "?size=" + size + "&t=" + Date.now();
     }
+    img.onload = function () { if (stopped) return; img.className = img.className.replace(/ (live|dead)/g, "") + " live"; setTimeout(next, wait()); };
+    img.onerror = function () { if (stopped) return; img.className = img.className.replace(/ (live|dead)/g, "") + " dead"; setTimeout(next, 5000); };
     next();
-    return function () { stopped = true; };
+    return function () { stopped = true; img.onload = img.onerror = null; img.removeAttribute("src"); };
   }
 
   function showGrid(list) {
@@ -37,7 +38,7 @@
       tile.appendChild(Home.el("span", "cam-name", cam.name));
       tile.addEventListener("click", function () { showBig(cam); });
       camsEl.appendChild(tile);
-      keepFresh(img, cam.id, function () { return GRID_MS; }, function () { return open !== null; }); // a big camera pauses the grid
+      keepFresh(img, cam.id, "small", function () { return GRID_MS; }, function () { return open !== null; }); // a big camera pauses the grid
     });
   }
 
@@ -55,7 +56,7 @@
     close.addEventListener("click", closeBig);
     bigEl.appendChild(img);
     bigEl.appendChild(close);
-    stopBig = keepFresh(img, cam.id, function () { return BIG_MS; });
+    stopBig = keepFresh(img, cam.id, "big", function () { return BIG_MS; });
   }
   function closeBig() {
     if (stopBig) stopBig();
@@ -64,6 +65,15 @@
     camsEl.hidden = false;
     titleEl.textContent = "Cameras";
   }
+
+  // Only when nobody is looking at one camera, and only if Jarvis answers (a reload while it restarts would leave an error page).
+  function reloadLater(ms) {
+    setTimeout(function () {
+      if (open !== null) { reloadLater(60000); return; }
+      Home.api("GET", "/api/cameras").then(function (r) { if (r.status === 200) location.reload(); else reloadLater(60000); }, function () { reloadLater(60000); });
+    }, ms);
+  }
+  reloadLater(RELOAD_MS);
 
   Home.api("GET", "/api/cameras").then(function (r) {
     if (r.status === 403) { Home.setMsg("This screen isn't allowed in. Log in with an allowed email.", true); return; }

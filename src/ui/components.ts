@@ -1,3 +1,4 @@
+import { config } from "../config";
 import { esc } from "../html";
 import { h, join, raw, Html, type Part } from "./html";
 import { dateTime, dateTimeFull, money, relativeTime } from "./format";
@@ -161,10 +162,12 @@ const NAV: { key: NavKey; label: string; href: string }[] = [
 ];
 
 /** Bump when dashboard.css / dashboard.js change, so browsers fetch the new files. */
-export const ASSET_VERSION = "4";
+export const ASSET_VERSION = "5";
 
-export function PageLayout(opts: { title: string; active: NavKey | null; body: Html; now: Date; subtitle?: string; bare?: boolean }): string {
+export function PageLayout(opts: { title: string; active: NavKey | null; body: Html; now: Date; subtitle?: string; bare?: boolean; screen?: boolean }): string {
   const nav = NAV.map((n) => h`<a href="${n.href}"${raw(opts.active === n.key ? ` aria-current="page"` : "")}>${n.label}</a>`);
+  // This computer's screen (/screen redirects to its own Cloudflare Access hostname), in a new tab.
+  if (opts.screen ?? Boolean(config.SCREEN_URL)) nav.push(h`<a href="/screen" target="_blank" rel="noopener noreferrer">Server screen</a>`);
   return h`<!doctype html>
 <html lang="en-AU"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

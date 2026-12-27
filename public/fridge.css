@@ -406,3 +406,85 @@ body[data-ac="off"] .ac-target { color: #5d6783; text-shadow: none; }
 .vac-opts .rk { flex: 1 0 auto; min-width: 16rem; margin-bottom: 1.2rem; font-size: 2.3rem; }
 .vac-wait { font-size: 2.2rem; color: #8f99ae; }
 .vac-drive .dpad { grid-template-rows: repeat(3, minmax(13rem, 1fr)); }
+
+/* ---- Wide screens (the Lenovo's own 1920x1080 display, linux/cameras-kiosk.sh, and laptops): every page fills the screen side
+   by side instead of the fridge's narrow column. Here 1rem = 8px at 1080 high, so the page is about 240 x 135rem. */
+@media (min-aspect-ratio: 3/2) and (min-height: 521px) {
+  html { font-size: 0.7407vh; }
+  .screen { position: relative; width: 100%; height: 100vh; min-height: 0; padding: 1.6rem; }
+  .screen > * { margin-bottom: 1.6rem; }
+  .msg { flex: none; min-height: 2.6rem; margin-bottom: 0.8rem; }
+  .tabs { position: static; height: 8.4rem; }
+  .tab { flex-direction: row; border-radius: 2.4rem; font-size: 2.4rem; }
+  .tab svg { width: 3.6rem; height: 3.6rem; margin: 0 1rem 0 0; }
+  .page-card { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  .page-card, .lights-grid { scrollbar-width: thin; scrollbar-color: #3a4568 transparent; }
+  .page-title { font-size: 3.6rem; }
+
+  /* Home: the week and people on the left, every light and the garage on the right */
+  .tab-home .screen { display: grid; grid-gap: 1.6rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto minmax(0, 1fr) auto auto auto; grid-template-areas: "hero hero" "top lights" "top garage" "msg msg" "tabs tabs"; }
+  .tab-home .screen > * { margin: 0; }
+  .tab-home .hero { grid-area: hero; }
+  .tab-home .top { grid-area: top; }
+  .tab-home .week { margin-right: 1.6rem; }
+  .tab-home .lights { grid-area: lights; height: auto; min-height: 0; }
+  .tab-home .garage { grid-area: garage; }
+  .tab-home .msg { grid-area: msg; }
+  .tab-home .tabs { grid-area: tabs; }
+  .tab-home .lights .lights-grid { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: none; grid-auto-columns: auto; grid-auto-rows: minmax(15rem, 1fr); overflow-x: hidden; overflow-y: auto; }
+
+  .tab-lights .lights-grid.all { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+  /* TV: power, inputs and arrows on the left; the other keys on the right */
+  .tab-tv .page-card { display: grid; grid-column-gap: 4rem; grid-row-gap: 1.6rem; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .tab-tv .page-card > * { margin-bottom: 0; }
+  .tab-tv .tv-head { grid-column: 1 / 3; }
+  .tab-tv .page-card > :nth-child(2) { grid-area: 2 / 1; }
+  .tab-tv .dpad { grid-area: 3 / 1 / 5 / 2; }
+  .tab-tv .page-card > :nth-child(4) { grid-area: 2 / 2; }
+  .tab-tv .tv-pair { grid-area: 3 / 2; }
+  .tab-tv .page-card > :nth-child(6) { grid-area: 4 / 2; }
+  .tab-tv .rocker .rk { flex: 1; }
+
+  /* AC: temperature, power and mode on the left; timer and zones on the right. The sixth row takes the spare height. */
+  .tab-ac .page-card { display: grid; grid-column-gap: 4rem; grid-row-gap: 1.2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto auto auto; }
+  .tab-ac .page-card > * { margin: 0; }
+  .tab-ac .tv-head { grid-column: 1 / 3; }
+  .tab-ac .ac-temp { grid-area: 2 / 1 / 7 / 2; }
+  .tab-ac .ac-power { grid-area: 7 / 1; }
+  .tab-ac .page-card > :nth-child(4) { grid-area: 8 / 1; }
+  .tab-ac .page-card > :nth-child(5) { grid-area: 9 / 1; }
+  .tab-ac .page-card > :nth-child(6) { grid-area: 2 / 2; }
+  .tab-ac .page-card > :nth-child(7) { grid-area: 3 / 2; }
+  .tab-ac .page-card > :nth-child(8) { grid-area: 4 / 2; }
+  .tab-ac .page-card > :nth-child(9) { grid-area: 5 / 2; }
+  .tab-ac .ac-zones { grid-area: 6 / 2 / 10 / 3; grid-auto-rows: minmax(9rem, 1fr); }
+  .tab-ac .ac-target { font-size: 18rem; }
+
+  /* Print: print on the left; scan and, when there is one, the queue on the right */
+  .tab-print .screen { display: grid; grid-column-gap: 1.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) auto auto auto; grid-template-areas: "print scan" "print queue" "msg msg" "tabs tabs"; }
+  .tab-print .screen > * { margin: 0; }
+  .tab-print .pr-card { grid-area: print; }
+  .tab-print .pr-card:nth-child(3) { grid-area: scan; }
+  .tab-print .pr-queue { grid-area: queue; max-height: 44rem; margin-top: 1.6rem; }
+  .tab-print .msg { grid-area: msg; margin: 0.8rem 0; }
+  .tab-print .tabs { grid-area: tabs; }
+
+  /* Vacuum: the robots side by side (that card scrolls), the joystick always in reach on the right */
+  .tab-vacuum .screen { display: grid; grid-gap: 1.6rem; grid-template-columns: minmax(0, 1fr) 62rem; grid-template-rows: minmax(0, 1fr) auto auto; }
+  .tab-vacuum .screen > * { margin: 0; }
+  .tab-vacuum .msg, .tab-vacuum .tabs { grid-column: 1 / 3; }
+  .tab-vacuum .vacs { flex-direction: row; align-items: flex-start; }
+  .tab-vacuum .vac { flex: 1; min-width: 0; margin: 0 1.6rem 0 0; }
+  .tab-vacuum .vac:last-child { margin-right: 0; }
+  .tab-vacuum .vac-drive .dpad { flex: none; margin-top: 1.6rem; }
+
+  /* Cameras: three across and two down. The pictures are 3:2, so at 16:9 they show almost whole. */
+  .tab-cameras .cams-card { position: relative; overflow: hidden; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .tab-cameras .page-title { height: 6.4rem; flex: none; margin-bottom: 1.2rem; }
+  .tab-cameras .cams { flex: 1 1 0; min-height: 0; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  .tab-cameras .cam-name { font-size: 2.4rem; }
+  .tab-cameras .cam-big, .tab-cameras .cam-big .cam-img.big { flex: 1 1 0; min-height: 0; }
+  .tab-cameras .cam-close { position: absolute; top: 0; right: 0; min-height: 6.4rem; margin: 0; padding: 0 2.8rem; font-size: 2.3rem; }
+  .tab-cameras .msg { position: absolute; top: 3.4rem; left: 25%; width: 50%; min-height: 0; margin: 0; pointer-events: none; }
+}

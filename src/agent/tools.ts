@@ -18,6 +18,7 @@ import { MAP_KINDS, type Maps } from "./maps";
 import { listPlaces, withRegion } from "../plans/places";
 import { zonedTime } from "../telegram/time";
 import { currentPosition } from "../location/store";
+import { updateFromFindMy, type FindMy } from "../location/findmy";
 import type { WebSearch } from "./web";
 import type { AcQueue } from "../fridge/ac-queue";
 import { AiCapError } from "../ai/llm";
@@ -64,6 +65,8 @@ export interface AgentDeps {
   notify?: (text: string) => void;
   /** How old a phone position may be and still be used for "here" (minutes). */
   positionMaxMinutes?: number;
+  /** Asks Find My where the phone is now (location/findmy.ts). Without it only the send-location shortcut is used. */
+  findMy?: FindMy | null;
   /** The Roborock vacuums (fridge/vacuum.ts). Without it there are no vacuum tools. */
   vacuums?: VacuumClient | null;
 }
@@ -96,10 +99,19 @@ export function chatLines(messages: WindowMessage[], now: Date): { text: string;
   return { text: lines.join("\n"), shown: lines.length, total: messages.length };
 }
 
+const HERE = /^(here|my location|my current location|current location|where i am|where i am now|my position|right here)$/;
+const plainWords = (text: string) => text.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
+
+/** resolvePlace, but "here" asks Find My first. The newer of Find My and the last send-location shortcut is used. */
+export async function resolvePlaceNow(deps: Pick<AgentDeps, "db" | "profileLine" | "positionMaxMinutes" | "findMy">, text: string, now: Date): Promise<string> {
+  if (HERE.test(plainWords(text))) await updateFromFindMy(deps.db, deps.findMy);
+  return resolvePlace(deps, text, now);
+}
+
 /** What the owner calls a place -> what Google gets: "home" and "work" from the profile, a saved place's address, else the words as they are. */
 export function resolvePlace(deps: Pick<AgentDeps, "db" | "profileLine" | "positionMaxMinutes">, text: string, now: Date = new Date()): string {
-  const t = text.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
-  if (/^(here|my location|my current location|current location|where i am|where i am now|my position|right here)$/.test(t)) {
+  const t = plainWords(text);
+  if (HERE.test(t)) {
     const pos = currentPosition(deps.db, "me");
     if (!pos) throw new ToolNote("I don't have your location yet. Run the send-location shortcut on your phone, or tell me where you are");
     const mins = Math.round((now.getTime() - Date.parse(pos.at)) / 60_000);
@@ -340,8 +352,8 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
         gate: "free",
         run: async (a, ctx) => {
           const args = a as { from: string; to: string; depart_at?: string; with_tolls?: boolean };
-          const from = resolvePlace(deps, args.from, ctx.now);
-          const to = resolvePlace(deps, args.to, ctx.now);
+          const from = await resolvePlaceNow(deps, args.from, ctx.now);
+          const to = await resolvePlaceNow(deps, args.to, ctx.now);
           const at = args.depart_at ? parseWhen(args.depart_at) : undefined;
           const r = await maps.route(from, to, at, args.with_tolls).catch((err) => noRoute(err, from, to));
           if (typeof r === "string") return r;
@@ -358,10 +370,10 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
         gate: "free",
         run: async (a, ctx) => {
           const args = a as { from: string; to: string; arrive_at: string; via?: string; with_tolls?: boolean };
-          const from = resolvePlace(deps, args.from, ctx.now);
-          const to = resolvePlace(deps, args.to, ctx.now);
+          const from = await resolvePlaceNow(deps, args.from, ctx.now);
+          const to = await resolvePlaceNow(deps, args.to, ctx.now);
           const arrive = parseWhen(args.arrive_at);
-          const r = await maps.leaveBy(from, to, arrive, ctx.now, { via: args.via ? resolvePlace(deps, args.via, ctx.now) : undefined, withTolls: args.with_tolls }).catch((err) => noRoute(err, from, to));
+          const r = await maps.leaveBy(from, to, arrive, ctx.now, { via: args.via ? await resolvePlaceNow(deps, args.via, ctx.now) : undefined, withTolls: args.with_tolls }).catch((err) => noRoute(err, from, to));
           if (typeof r === "string") return r;
           const late = r.leaveNow ? " That time has already passed or is too close: leave now, and you'll be late." : "";
           return `To arrive at ${clean(to, 60)} by ${spoken(arrive)}, leave at ${spoken(r.leaveAt)}. The drive then takes about ${r.minutes} minutes (${r.km} km) with the traffic Google expects at that time. If traffic is bad it could take ${r.busyMinutes} minutes, so leave by ${spoken(r.busyLeaveAt)} to be safe.${args.with_tolls ? (r.toll ? ` The tolls are about $${r.toll.toFixed(2)}.` : "") : " That route avoids toll roads."}${tollNote(r.tollAlt)}${args.via ? ` This includes the stop at ${clean(args.via, 60)}.` : ""}${late}`;
@@ -375,8 +387,8 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
         gate: "free",
         run: async (a, ctx) => {
           const args = a as { from: string; to: string; kind: string; name_contains?: string; depart_at?: string };
-          const from = resolvePlace(deps, args.from, ctx.now);
-          const to = resolvePlace(deps, args.to, ctx.now);
+          const from = await resolvePlaceNow(deps, args.from, ctx.now);
+          const to = await resolvePlaceNow(deps, args.to, ctx.now);
           const { kind, name_contains } = args;
           const r = await maps.onTheWay(from, to, kind, name_contains, args.depart_at ? parseWhen(args.depart_at) : undefined, (s) =>
             ctx.say?.(s === "searching" ? `Now looking for ${kind === "other" ? name_contains : `${kind} stops`} along it.` : "Working out the extra time for each.")).catch((err) => noRoute(err, from, to));
@@ -576,11 +588,12 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   // ---- where the phone last said it was
   tools.push({
     name: "my_location",
-    description: "Where the owner's phone last said it was (from the send-location shortcut), how old that is, and what is near it. In the map tools you can also just say 'here' for this location.",
+    description: "Where the owner is right now: asks his iPhone through Find My (takes about 10 seconds) and uses the last send-location shortcut instead if that is newer. Says how old it is and what is near it. In the map tools just say 'here' for this location; no need to call this first.",
     schema: z.object({}),
     gate: "free",
-    working: "Checking your last location.",
+    working: "Finding your phone.",
     run: async (_a, ctx) => {
+      await updateFromFindMy(deps.db, deps.findMy);
       const pos = currentPosition(deps.db, "me");
       if (!pos) return "I don't have a location from the phone yet. He can run the send-location shortcut (Hey Siri, send my location), or just tell you where he is.";
       const mins = Math.round((ctx.now.getTime() - Date.parse(pos.at)) / 60_000);

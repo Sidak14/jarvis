@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Jarvis cameras
+Comment=The Cameras page, full screen, at login
+Exec=@HOME@/jarvis/linux/cameras-kiosk.sh
+Terminal=false

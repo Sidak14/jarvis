@@ -133,7 +133,10 @@ sets it to Home, Work or Gym, and leaving it sets "Other" (only if you were stil
 (`person_driving`; a Shortcuts automation "CarPlay: When connects / disconnects"; this works even when the iPhone's Driving Focus doesn't turn on).
 `{"kind": "position", "lat": -33.7, "lng": 150.9, "accuracy": 12}` stores where the phone is now (`person_position`: only the latest, never a
 trail; coordinates are not logged). It comes from a Siri shortcut ("Hey Siri, send my location"), so the assistant can use "here" in its
-map questions and `my_location`; it is only as fresh as the last send (older than 30 minutes is treated as unknown).
+map questions and `my_location`. For those, Jarvis first asks **Find My** where the iPhone is now (about 10 seconds; `tools/icloud/position.py`
+through `src/location/findmy.ts`, with the iCloud login in `ICLOUD_DIR`, default `~/.local/opt/pyicloud`) and uses whichever of the two is newer.
+Older than 30 minutes is treated as unknown. Apple ends the iCloud login now and then: Jarvis sends a Telegram message, and
+`~/.local/opt/pyicloud/venv/bin/python tools/icloud/login.py` on the server signs in again.
 Anything that is not one of these gets a 400. Code: `src/location/`.
 
 ## Expenses from invoice emails (Gmail)

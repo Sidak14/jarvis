@@ -1,5 +1,6 @@
 import path from "node:path";
-import { config } from "../config";
+import { config, ROOT } from "../config";
+import { findMyFrom } from "../location/findmy";
 import { db } from "../db";
 import { printService } from "../print";
 import { mailer } from "../mail";
@@ -90,6 +91,7 @@ const tools = buildAgentTools({
   profileLine,
   db,
   notify: (text) => notify(text),
+  findMy: findMyFrom(config.ICLOUD_DIR, path.join(ROOT, "tools", "icloud", "position.py"), { log: (m) => console.log(m), notify: (text) => notify(text) }),
   jobs: agentJobs,
   live: liveCalls,
 });

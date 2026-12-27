@@ -28,8 +28,8 @@ export interface HaClient {
   ac(): Promise<Ac>;
   /** Run one checked command (see parseAcCommand). */
   acSet(cmd: AcCommand): Promise<void>;
-  /** A still picture from a camera (a JPEG). */
-  snapshot(entity: string): Promise<{ type: string; body: ArrayBuffer }>;
+  /** A still picture from a camera (a JPEG), shrunk by Home Assistant to about this size. */
+  snapshot(entity: string, size: { width: number; height: number }): Promise<{ type: string; body: ArrayBuffer }>;
 }
 
 type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
@@ -175,8 +175,8 @@ export function haClient(baseUrl: string, token: string, fetchFn: FetchFn = fetc
       if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
     },
 
-    async snapshot(entity) {
-      const res = await fetchFn(`${base}/api/camera_proxy/${entity}`, { headers, signal: AbortSignal.timeout(10_000) });
+    async snapshot(entity, size) {
+      const res = await fetchFn(`${base}/api/camera_proxy/${entity}?width=${size.width}&height=${size.height}`, { headers, signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`Home Assistant answered ${res.status}`);
       return { type: res.headers.get("content-type") ?? "image/jpeg", body: await res.arrayBuffer() };
     },
