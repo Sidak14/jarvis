@@ -12,7 +12,8 @@ import { AGENT_SYSTEM } from "./run";
 // again, one that finished while Jarvis was down is delivered, and one that died half way is resumed from its Claude session.
 // A job can be followed live (every thing it says and does is an event), stopped, and continued later with --resume.
 
-export type JobMode = "live" | "callback" | "telegram";
+/** watch: one look for a watch (jobs/watch.ts), which takes the answer itself. */
+export type JobMode = "live" | "callback" | "telegram" | "watch";
 export type JobStatus = "running" | "done" | "failed" | "stopped";
 
 export interface JobRow {
@@ -28,7 +29,7 @@ export interface JobRow {
   result: string | null;
   started_at: string;
   finished_at: string | null;
-  /** 1: a look-only browser job (browse.ts), and so is anything that continues it. */
+  /** 1: a look-only browser job (browse.ts), and so is anything that continues it. 2: the same, and it may read his chats with sellers. */
   browse: number;
 }
 
@@ -139,6 +140,8 @@ export interface StartOptions {
   resume?: string | null;
   /** Look-only, in the browser, with no other access. A continued session keeps what it started with. */
   browse?: boolean;
+  /** With browse: may also read his own chats with sellers. */
+  chats?: boolean;
 }
 
 export class AgentJobs {
@@ -169,7 +172,7 @@ export class AgentJobs {
   }
   /** The latest job that has a Claude session to continue. */
   latest(): JobRow | undefined {
-    return this.o.db.prepare(`SELECT * FROM agent_jobs WHERE session_id IS NOT NULL ORDER BY id DESC LIMIT 1`).get() as JobRow | undefined;
+    return this.o.db.prepare(`SELECT * FROM agent_jobs WHERE session_id IS NOT NULL AND mode != 'watch' ORDER BY id DESC LIMIT 1`).get() as JobRow | undefined;
   }
   setMode(id: number, mode: JobMode, callId?: string | null): void {
     this.o.db.prepare(`UPDATE agent_jobs SET mode = ?, call_id = COALESCE(?, call_id) WHERE id = ?`).run(mode, callId ?? null, id);
@@ -187,16 +190,16 @@ export class AgentJobs {
   start(s: StartOptions): JobRow {
     if (this.running().length >= MAX_RUNNING) throw new Error("two computer jobs are already running; wait for one or stop one");
     // A session that read strangers' pages must never be carried on with full access.
-    const browse = s.resume ? Boolean(this.o.db.prepare(`SELECT 1 FROM agent_jobs WHERE session_id = ? AND browse = 1`).get(s.resume)) : Boolean(s.browse);
+    const browse = s.resume ? ((this.o.db.prepare(`SELECT max(browse) b FROM agent_jobs WHERE session_id = ?`).get(s.resume) as { b: number | null }).b ?? 0) : s.browse ? (s.chats ? 2 : 1) : 0;
     if (browse && !this.o.browser) throw new Error("the browser isn't set up on this server");
     fs.mkdirSync(this.o.dir, { recursive: true, mode: 0o700 });
     const info = this.o.db
       .prepare(`INSERT INTO agent_jobs (task, status, mode, call_id, out_path, started_at, session_id, browse) VALUES (?, 'running', ?, ?, '', ?, ?, ?)`)
-      .run(s.task.slice(0, 3000), s.mode, s.callId ?? null, this.now().toISOString(), s.resume ?? null, browse ? 1 : 0);
+      .run(s.task.slice(0, 3000), s.mode, s.callId ?? null, this.now().toISOString(), s.resume ?? null, browse);
     const id = Number(info.lastInsertRowid);
     const out = path.join(this.o.dir, `${id}.jsonl`);
     const prompt = (s.prompt ?? s.task).slice(0, 8000);
-    const args = browse ? browseArgs(prompt, this.o.browser!) : ["-p", prompt, "--dangerously-skip-permissions", "--append-system-prompt", AGENT_SYSTEM, "--output-format", "stream-json", "--verbose"];
+    const args = browse ? browseArgs(prompt, this.o.browser!, browse === 2) : ["-p", prompt, "--dangerously-skip-permissions", "--append-system-prompt", AGENT_SYSTEM, "--output-format", "stream-json", "--verbose"];
     if (s.resume) args.push("--resume", s.resume);
     let proc: Proc;
     try {
@@ -245,6 +248,10 @@ export class AgentJobs {
   /** After a restart: watch what is still running, deliver what finished meanwhile, resume what died half way. */
   recover(): void {
     for (const row of this.running()) {
+      if (row.mode === "watch") {
+        this.stop(row.id); // the watch looks again by itself
+        continue;
+      }
       if (row.mode === "live") this.setMode(row.id, "callback"); // the call it was speaking on is gone
       const events = this.readAll(row.out_path);
       const done = events.find((e) => e.kind === "done");
@@ -262,7 +269,7 @@ export class AgentJobs {
       const fresh = this.get(row.id)!;
       this.o.db.prepare(`UPDATE agent_jobs SET status = 'stopped', finished_at = ?, result = 'cut off by a restart' WHERE id = ?`).run(this.now().toISOString(), row.id);
       try {
-        const again = this.start({ task: fresh.task, prompt: fresh.session_id ? RESUME_PROMPT : fresh.task, mode: fresh.mode, callId: fresh.call_id, resume: fresh.session_id, browse: fresh.browse === 1 });
+        const again = this.start({ task: fresh.task, prompt: fresh.session_id ? RESUME_PROMPT : fresh.task, mode: fresh.mode, callId: fresh.call_id, resume: fresh.session_id, browse: fresh.browse > 0, chats: fresh.browse === 2 });
         this.log(`job #${row.id} was cut off by a restart: carrying on as #${again.id}`);
       } catch (err) {
         this.finish(row.id, false, `It was cut off by a restart and couldn't be started again: ${(err as Error).message}`, true);

@@ -17,6 +17,8 @@ interface LiveCall {
   queue: string[];
   lastSaid: number;
   lastTool: { phrase: string; at: number } | null;
+  /** The last thing said was "still...": say it another way next time. */
+  toldStill?: boolean;
   flush?: NodeJS.Timeout;
   keepAlive?: NodeJS.Timeout;
   off?: () => void;
@@ -116,7 +118,7 @@ export class LiveCalls {
     this.follow(callId, c, job.id);
     c.keepAlive = setInterval(() => {
       // Long quiet stretches: a short word now and then, so he knows it is still going (and the call is not ended for silence).
-      if (c.jobId !== null && !c.userSpeaking && this.now() - c.lastSaid > (this.o.keepAliveMs ?? 40_000)) this.queue(callId, "Still on it.");
+      if (c.jobId !== null && !c.userSpeaking && this.now() - c.lastSaid > (this.o.keepAliveMs ?? 12_000)) this.queue(callId, c.lastTool && this.now() - c.lastTool.at < 60_000 && !c.toldStill ? `Still ${c.lastTool.phrase[0].toLowerCase()}${c.lastTool.phrase.slice(1)}` : "Still working on it.", false, true);
     }, 5_000);
     c.keepAlive.unref?.();
     return true;
@@ -237,9 +239,10 @@ export class LiveCalls {
     clearInterval(c.keepAlive);
   }
 
-  private queue(callId: string, text: string, now = false): void {
+  private queue(callId: string, text: string, now = false, still = false): void {
     const c = this.calls.get(callId);
     if (!c || !text) return;
+    c.toldStill = still && !c.toldStill;
     c.queue.push(text);
     this.schedule(callId, now ? 0 : (this.o.debounceMs ?? 700));
   }

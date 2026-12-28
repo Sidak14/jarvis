@@ -24,6 +24,7 @@ import { buildAgentTools } from "./tools";
 import type { Channel } from "./types";
 import { AgentJobs, type JobRow } from "../agentic/jobs";
 import { LiveCalls } from "../voice/live";
+import { spokenName } from "../voice/spoken";
 import { addCallback, setStatus } from "../callback/store";
 
 // The assistant, wired to the real Jarvis: one engine for Telegram and for phone calls (ASSISTANT_ENGINE picks which).
@@ -55,7 +56,7 @@ export const liveCalls = new LiveCalls({
   jobs: agentJobs,
   post: async (url, body) => {
     const b = body as { content?: string };
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...b, content: (b.content ?? "").replace(/\bGurveer\b/g, "Gur-veer") }), signal: AbortSignal.timeout(5_000) });
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...b, content: spokenName(b.content ?? "") }), signal: AbortSignal.timeout(5_000) });
     if (!res.ok) throw new Error(`Vapi answered ${res.status}`);
   },
   fetchControlUrl: vapiControlUrl,
@@ -66,6 +67,7 @@ export const liveCalls = new LiveCalls({
 /** A finished job goes to wherever he is waiting for it: the call he is on, a call-back, or Telegram. */
 function deliverJob(job: JobRow): void {
   const text = job.result ?? "";
+  if (job.mode === "watch") return; // the watch reads it itself
   if (job.mode === "live" && job.call_id && liveCalls.finished(job.call_id, job)) return;
   if ((job.mode === "live" || job.mode === "callback") && job.status === "done") {
     try {
@@ -130,6 +132,7 @@ const sdk =
         query: sdkQuery,
         mcpServer: sdkMcpServer,
         model: config.ASSISTANT_MODEL,
+        voiceModel: config.ASSISTANT_VOICE_MODEL,
         shell: config.ASSISTANT_SHELL,
         browser: config.BROWSER_DEVICE_ID,
         base: { cwd: os.homedir(), pathToClaudeCodeExecutable: claudeBinary(), env: claudeEnv() },
@@ -163,6 +166,8 @@ function conversation(key: string, channel: Channel): Conversation {
 export interface Assistant {
   /** What to say back to `text`. `key` is the conversation: "telegram", or a phone call's id. `onText` gets the answer as it is written. */
   reply(key: string, channel: Channel, text: string, onProgress?: (text: string) => void, extra?: string, onText?: (delta: string) => void): Promise<string>;
+  /** Something was said in this conversation without the model (the opening of a call-back): it should know. */
+  heard(key: string, channel: Channel, him: string, jarvis: string): void;
   /** A call has connected: get ready before he speaks. */
   warm(key: string, channel: Channel): void;
   /** A call has ended. */
@@ -185,6 +190,7 @@ export const assistant: Assistant | null = engine
           if (key.startsWith("task-")) forget(key); // a background job is one message: don't keep its process
         }
       },
+      heard: (key, channel, him, jarvis) => void conversation(key, channel).history.push({ role: "user", content: him }, { role: "assistant", content: jarvis }),
       warm: (key, channel) => {
         try {
           sdk?.warm(conversation(key, channel), channel);

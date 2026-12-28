@@ -1,4 +1,5 @@
 import { fire } from "../callback/store";
+import { endWatchesAt } from "../watch/store";
 import { config } from "../config";
 import { db } from "../db";
 import { haClient } from "../fridge/ha";
@@ -51,6 +52,7 @@ export function registerLocation(): void {
         onLeaveHome,
         onEvent: (trigger) => {
           const n = fire(db, trigger, new Date());
+          for (const w of endWatchesAt(db, trigger)) console.log(`[location] ${trigger}: watch #${w.id} is over`);
           if (n) console.log(`[location] ${trigger}: ${n} call-back${n === 1 ? "" : "s"} counting down`);
         },
       }));

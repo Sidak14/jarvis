@@ -31,12 +31,12 @@ describe("passphrase check", () => {
     assert.equal(saidPassphrase("open sezami", PHRASE), false);
   });
   it("forgives what speech-to-text really did to the phrase, but not a stranger's guess", () => {
-    const real = "blue wombat open sesame please";
-    assert.equal(saidPassphrase("Blue wombats, open sesame, please.", real), true, "one letter off");
-    assert.equal(saidPassphrase("Oh, wombat open sesame please", real), true, "the first word garbled");
-    assert.equal(saidPassphrase("Oh, wombat, open the door", real), false, "two words wrong");
-    assert.equal(saidPassphrase("wombat open sesame, please.", real), true, "the first word lost");
-    assert.equal(saidPassphrase("Blue wombat open sesame.", real), true, "the last word lost");
+    const real = "green badger open sesame please";
+    assert.equal(saidPassphrase("Green badgers, open sesame, please.", real), true, "one letter off");
+    assert.equal(saidPassphrase("Oh, badger open sesame please", real), true, "the first word garbled");
+    assert.equal(saidPassphrase("Oh, badger, open the door", real), false, "two words wrong");
+    assert.equal(saidPassphrase("badger open sesame, please.", real), true, "the first word lost");
+    assert.equal(saidPassphrase("Green badger open sesame.", real), true, "the last word lost");
     assert.equal(saidPassphrase("open sesame", real), false, "two of five is not enough");
     assert.equal(saidPassphrase("open the door please", real), false);
     assert.equal(saidPassphrase("sesame", "open sesame"), false, "a short phrase must match completely");
@@ -171,6 +171,23 @@ describe("assistant engine", () => {
     assert.match(await s.engine.respond(s.conv, "Open,", "voice"), /not right/);
     assert.equal(await s.engine.respond(s.conv, "sesame.", "voice"), "The lights are on.");
     assert.deepEqual(s.ran, ["lights"]);
+  });
+
+  it("what he says while the question is still being asked, or a long sentence, is not a wrong try", async () => {
+    const s = setup([call("lights"), say("What's the passphrase?"), say("Okay, the blue ones.")], { confirmWith: "passphrase" });
+    await s.engine.respond(s.conv, "lights on", "voice");
+    assert.equal(await s.engine.respond(s.conv, "Sorry, what?", "voice"), "What's the passphrase?");
+    assert.equal(await s.engine.respond(s.conv, "I meant only the blue ones upstairs", "voice"), "Okay, the blue ones.");
+    assert.equal(s.conv.failures, 0);
+    assert.equal(s.conv.locked, false);
+    assert.deepEqual(s.ran, []);
+  });
+
+  it("guesses hidden in sentences run out", async () => {
+    const guess = "maybe it is the red fox";
+    const s = setup(Array.from({ length: 30 }, (_, i) => (i % 2 ? say("What's the passphrase?") : call("lights"))), { confirmWith: "passphrase" });
+    for (let i = 0; i < 24 && !s.conv.locked; i++) await s.engine.respond(s.conv, guess, "voice");
+    assert.equal(s.conv.locked, true);
   });
 
   it("on Telegram a yes is still needed each time", async () => {

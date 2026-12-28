@@ -8,6 +8,7 @@ import { buildAgentTools } from "../agent/tools";
 import { AgentJobs, parseLine, type JobRow, type Launch } from "./jobs";
 import { LiveCalls, speakable, toolPhrase } from "../voice/live";
 import { addCallback, armOnEvent, cancelCallback, createCallbackTables, describeCallback, getCallback, openCallbacks, upgradeCallbackTables } from "../callback/store";
+import { createWatchTables } from "../watch/store";
 import { toolDeps } from "../voice/wiring";
 
 const NOW = new Date("2026-12-16T02:00:00Z"); // Wed 13:00 Sydney
@@ -47,6 +48,7 @@ function setup() {
   const db = new Database(":memory:");
   createCallbackTables(db);
   upgradeCallbackTables(db);
+  createWatchTables(db);
   const j = jobsWith(fakeClaude(), db);
   const attached: { callId: string; job: JobRow }[] = [];
   const tools = buildAgentTools({ voice: toolDeps, ha: null, print: null, sendFile: null, mail: null, chats: null, maps: null, ownEmail: () => undefined, profileLine: () => undefined, db, jobs: j.jobs, live: { attach: async (callId, job) => (attached.push({ callId, job }), true) }, notify: () => {} });
@@ -184,15 +186,12 @@ describe("the computer tool", () => {
     assert.equal(t.finished.length, 0, "already answered, so not sent again");
   });
 
-  it("on a call it first asks: live or call back; then runs the task he first gave", async () => {
+  it("on a call it rings back, unless he wants to stay on the line", async () => {
     const t = setup();
-    assert.match(String(await t.run("computer", { task: "research three dentists in Castle Hill with prices" })), /stay on the line.*call you back/);
-    assert.equal(t.fake.procs.length, 0);
+    assert.match(String(await t.run("computer", { task: "research three dentists" })), /rung back/);
+    assert.equal(t.jobs.get(1)!.mode, "callback");
     assert.match(String(await t.run("computer", { task: "research dentists", mode: "live" })), /Started/);
-    assert.equal(t.fake.procs[0].args[1], "research three dentists in Castle Hill with prices");
     assert.equal(t.attached[0].callId, "call-1");
-    assert.match(String(await t.run("computer", { task: "check the weather", mode: "callback" })), /rung back/);
-    assert.equal(t.jobs.get(2)!.mode, "callback");
   });
 
   it("'continue' carries on the last job's Claude session", async () => {

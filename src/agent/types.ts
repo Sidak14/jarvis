@@ -19,6 +19,10 @@ export interface AgentTool {
   run: (args: never, ctx: ToolContext) => Promise<string>;
   /** What to say out loud when the tool starts ("Checking the drive time."), so a call is never silent. Optional. */
   working?: string;
+  /** What run() returns is a note for the model ("tell him..."), not words to say to him. */
+  forModel?: boolean;
+  /** When how much it needs depends on what is asked. Default: `gate`. */
+  gateFor?: (args: never, ctx: ToolContext) => Gate;
 }
 
 export interface ToolContext {
@@ -26,6 +30,8 @@ export interface ToolContext {
   channel: "telegram" | "voice";
   /** The phone call this is part of (voice only). */
   callId?: string;
+  /** It is surely him: his own Telegram chat, or a call on which the passphrase was given. */
+  trusted?: boolean;
   /** Say something now, before the tool has finished (a progress note). Only used on calls. */
   say?: (text: string) => void;
 }

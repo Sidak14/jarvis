@@ -24,6 +24,7 @@ import type { AcQueue } from "../fridge/ac-queue";
 import { AiCapError } from "../ai/llm";
 import { addCallback, armOnEvent, cancelCallback, describeCallback, EVENTS, openCallbacks } from "../callback/store";
 import type { AgentJobs } from "../agentic/jobs";
+import { addWatch, describeWatch, endWatch, openWatches, watchInWords, type NewWatch } from "../watch/store";
 import { aiCallsToday, aiSpendThisMonth } from "../ai/usage";
 import { monthSpend } from "../voice/budget";
 import { settings } from "../settings";
@@ -404,7 +405,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   // ---- ring him back later
   tools.push({
     name: "call_me_back",
-    description: "Promise to phone him back. Use it when he says 'do this and get back to me', 'call me back in half an hour' or 'remind me later'. task: the work to do first, in a full sentence with everything needed (research, a search, a route); leave it out for a plain reminder. note: for a plain reminder, what to tell him. minutes: the earliest he wants the call (0 = as soon as the work is done); with `when` it is the delay after the event. not_before: a time of day like 17:00 (Sydney) for an event call-back, when he says 'after 5pm' or 'not at lunch'; when: wait for an event instead of a time ('call me when I'm driving again' = driving, 'when I get to work' = arrive_work, 'when Mum gets home' = mom_arrives_home...); within_hours: how long to wait for it (default 24). If he does not pick up, the answer goes to Telegram. Afterwards say a short goodbye to him (on a call, then hang up).",
+    description: "Promise to phone him back. Use it when he says 'do this and get back to me', 'call me back in half an hour' or 'remind me later'. task: the work to do first, in a full sentence with everything needed (research, a search, a route), naming EVERY thing he asked for; leave it out for a plain reminder. It ALWAYS rings, so if he wants a call only if or when something changes, use watch_for instead. note: for a plain reminder, what to tell him. minutes: the earliest he wants the call (0 = as soon as the work is done); with `when` it is the delay after the event. not_before: a time of day like 17:00 (Sydney) for an event call-back, when he says 'after 5pm' or 'not at lunch'; when: wait for an event instead of a time ('call me when I'm driving again' = driving, 'when I get to work' = arrive_work, 'when Mum gets home' = mom_arrives_home...); within_hours: how long to wait for it (default 24). If he does not pick up, the answer goes to Telegram. Afterwards say a short goodbye to him (on a call, then hang up).",
     schema: z.object({
       task: z.string().max(800).optional(),
       note: z.string().max(600).optional(),
@@ -442,13 +443,13 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   tools.push(
     {
       name: "callbacks_list",
-      description: "The call-backs and reminders that are still waiting (with their numbers). Use it when he asks what you have lined up, or before cancelling one.",
+      description: "The call-backs, reminders and watches that are still waiting (with their numbers). Use it when he asks what you have lined up, or before cancelling one.",
       schema: z.object({}),
       gate: "free",
       working: "Checking what I have lined up.",
       run: async () => {
         const open = openCallbacks(deps.db);
-        return open.length ? open.map(describeCallback).join("\n") : "Nothing is lined up.";
+        return [...open.map(describeCallback), ...openWatches(deps.db).map(describeWatch)].join("\n") || "Nothing is lined up.";
       },
     },
     {
@@ -461,26 +462,68 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     },
   );
 
+  // ---- keep an eye on something, and ring only if it happens
+  const proposed = new Map<string, { watch: NewWatch; at: number }>();
+  const EVERY_MIN = 20;
+  tools.push(
+    {
+      name: "watch_for",
+      description:
+        "Keep checking something in the background and ring him ONLY if a condition is met; with no news it never rings. Use it for 'call me if they reply', 'let me know when it drops under fifty', 'keep an eye on it'. what: what to look at, with every detail. condition: exactly what must happen for him to be rung. source: marketplace_chats for a reply from a seller on Facebook Marketplace, web for anything else (public pages, prices, stock, news, his calendar and recent chats). every_min: 10 to 240 (default 20). hours: how long to keep at it (default 24). stop_when: stop early at an event ('until I get home' = arrive_home). The first call only gives you the sentence to repeat back to him; after he agrees, call it again with confirmed true. If he corrects something, call it again without confirmed.",
+      schema: z.object({
+        what: z.string().min(3).max(800),
+        condition: z.string().min(3).max(400),
+        source: z.enum(["web", "marketplace_chats"]),
+        every_min: z.number().int().min(10).max(240).optional(),
+        hours: z.number().min(1).max(72).optional(),
+        stop_when: z.enum(Object.keys(EVENTS) as [string, ...string[]]).optional(),
+        confirmed: z.boolean().optional(),
+      }),
+      gate: "confirm",
+      gateFor: ((a: { source: string; confirmed?: boolean }, ctx: ToolContext) => (a.confirmed && a.source === "marketplace_chats" && !ctx.trusted ? "confirm" : "free")) as never,
+      describe: (() => "read your Marketplace chats") as never,
+      forModel: true,
+      run: async (a: Omit<NewWatch, "every_min" | "hours"> & { every_min?: number; hours?: number; confirmed?: boolean }, ctx) => {
+        if (ctx.channel === "telegram" && !ctx.trusted) throw new ToolNote("A background job cannot set a watch.");
+        if (a.source === "marketplace_chats" && !deps.jobs?.canBrowse) throw new ToolNote("The browser isn't set up on this server.");
+        const key = ctx.callId ?? ctx.channel;
+        const before = proposed.get(key);
+        // It is set only as it was read back to him, and only after he has spoken again.
+        if (a.confirmed && before && ctx.now.getTime() > before.at && ctx.now.getTime() - before.at < 10 * 60_000) {
+          proposed.delete(key);
+          try {
+            addWatch(deps.db, before.watch, ctx.now);
+          } catch (err) {
+            throw new ToolNote((err as Error).message);
+          }
+          return "Set. Tell him in a few words: you're on it, and he'll only hear from you if it happens.";
+        }
+        const watch: NewWatch = { what: a.what, condition: a.condition, source: a.source, every_min: a.every_min ?? EVERY_MIN, hours: a.hours ?? 24, stop_when: a.stop_when };
+        proposed.set(key, { watch, at: ctx.now.getTime() });
+        return `NOT SET YET. Repeat it back in one or two short spoken sentences and ask if that's right: I'll ${watchInWords(watch)}.`;
+      },
+    },
+    {
+      name: "watch_cancel",
+      description: "Stop a watch by its number (from callbacks_list).",
+      schema: z.object({ id: z.number().int() }),
+      gate: "free",
+      run: async (a: { id: number }) => (endWatch(deps.db, a.id) ? `Stopped watch ${a.id}.` : `There is no watch ${a.id} running.`),
+    },
+  );
+
   // ---- hands on the Ubuntu machine (needs his yes on Telegram, the passphrase once on a call)
-  // On a call he chooses: stay on the line and hear it work (live), or be rung back with the result (callback).
-  const askedMode = new Map<string, { task: string; at: number }>();
+  // On a call he is rung back with the result, unless he says he wants to stay on the line and hear it work (live).
   const startJob = async (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx: ToolContext, browse: boolean): Promise<string> => {
     const jobs = deps.jobs;
     if (!jobs) throw new ToolNote("Claude Code isn't set up on this server.");
     const voice = ctx.channel === "voice" && ctx.callId;
-    if (voice && !a.mode) {
-      askedMode.set(ctx.callId!, { task: a.task, at: ctx.now.getTime() });
-      return "Sure. Do you want to stay on the line and hear it work, or should I call you back when it's done?";
-    }
-    // The task he gave before being asked about the mode is the one to run (the model may shorten it when it asks again).
-    const earlier = voice ? askedMode.get(ctx.callId!) : undefined;
-    if (voice) askedMode.delete(ctx.callId!);
-    const task = earlier && ctx.now.getTime() - earlier.at < 10 * 60_000 && !a.continue ? earlier.task : a.task;
+    const task = a.task;
     const last = a.continue ? jobs.latest() : undefined;
     const mode = !voice ? "telegram" : a.mode === "live" ? "live" : "callback";
     let job;
     try {
-      job = jobs.start({ task: last ? `${last.task} (then: ${task})` : task, prompt: task, mode, callId: ctx.callId ?? null, resume: last?.session_id ?? null, browse });
+      job = jobs.start({ task: last ? `${last.task} (then: ${task})` : task, prompt: task, mode, callId: ctx.callId ?? null, resume: last?.session_id ?? null, browse, chats: Boolean(ctx.trusted) });
     } catch (err) {
       throw new ToolNote(`That couldn't start: ${(err as Error).message}`);
     }
@@ -501,22 +544,23 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   tools.push({
     name: "computer",
     description:
-      "Hands on his home computer (the Ubuntu machine Jarvis runs on; it is no longer a Mac): Claude Code with every permission, the same as in a terminal. It can do anything a person at the computer can: run commands, read and write files, change Jarvis's own code, search and read the web, use his connected accounts (Gmail, Calendar, Drive, Notion, Hevy), install and fix things, research. Use it for ANYTHING the other tools cannot do: never tell him you can't do something, use this instead. task: the full instruction with every detail he gave. On a call, mode: 'live' (he stays on the line and hears it work, and can talk to it) or 'callback' (he is rung with the result): leave mode out unless he already said, and you will be told to ask him. continue: true to carry on the last computer job's conversation (he says 'continue', 'keep going', 'also make it...'): put his new words in task.",
+      "Hands on his home computer (the Ubuntu machine Jarvis runs on; it is no longer a Mac): Claude Code with every permission, the same as in a terminal. It can do anything a person at the computer can: run commands, read and write files, change Jarvis's own code, search and read the web, use his connected accounts (Gmail, Calendar, Drive, Notion, Hevy), install and fix things, research. Use it for ANYTHING the other tools cannot do: never tell him you can't do something, use this instead. task: the full instruction with every detail he gave. On a call he is rung back with the result; mode 'live' only if he says he wants to stay on the line and hear it work. Never ask him which. continue: true to carry on the last computer job's conversation (he says 'continue', 'keep going', 'also make it...'): put his new words in task.",
     schema: z.object({ task: z.string().min(2).max(3000), mode: z.enum(["live", "callback"]).optional(), continue: z.boolean().optional() }),
     gate: "confirm",
     describe: ((a: { task: string; continue?: boolean }) => (a.continue ? `carry on with the last job on your Ubuntu machine: ${a.task.slice(0, 120)}` : `hand this to Claude Code on your Ubuntu machine: ${a.task.slice(0, 140)}`)) as never,
-    working: "On it.",
+    forModel: true,
     run: (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx) => startJob(a, ctx, false),
   });
   if (deps.jobs?.canBrowse) {
     tools.push({
       name: "marketplace",
       description:
-        "Search Facebook Marketplace and read listings, in the home computer's browser where he is signed in. Always use this, not computer or web_search, for anything on Marketplace. It can only look: it cannot message sellers yet (say so if he asks; it can suggest the wording). task: what he wants, with price, area, condition and every other detail he gave. On a call, mode works as in computer: 'live' or 'callback', left out unless he already said. To carry on with the results, use computer with continue: true.",
-      schema: z.object({ task: z.string().min(2).max(3000), mode: z.enum(["live", "callback"]).optional() }),
-      gate: "confirm",
+        "Search Facebook Marketplace and read listings, in the home computer's browser. Always use this, not computer or a web search, to look at anything on Marketplace; it needs no passphrase, but reading his chats with sellers does. This tool only looks. Messaging a seller IS possible: first read him the exact message and get his yes, then send it yourself with the browser tools if you have them, else with computer (a new job, not continue). task: what he wants, with price, area, condition and every other detail he gave. chats: true if it is about his own messages with sellers. mode works as in computer. To carry on with the results, use computer with continue: true.",
+      schema: z.object({ task: z.string().min(2).max(3000), mode: z.enum(["live", "callback"]).optional(), chats: z.boolean().optional() }),
+      gate: "free",
+      gateFor: ((a: { chats?: boolean }, ctx: ToolContext) => (ctx.trusted || (ctx.channel === "voice" && !a.chats) ? "free" : "confirm")) as never,
       describe: ((a: { task: string }) => `look on Facebook Marketplace: ${a.task.slice(0, 140)}`) as never,
-      working: "Having a look.",
+      forModel: true,
       run: (a: { task: string; mode?: "live" | "callback" }, ctx) => startJob(a, ctx, true),
     });
   }

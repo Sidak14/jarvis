@@ -1,3 +1,4 @@
+import { registerWatches } from "./jobs/watch";
 import { serve } from "@hono/node-server";
 import { HOST, config, redactedConfig } from "./config";
 import { app } from "./app";
@@ -31,6 +32,7 @@ registerVoice();
 registerJournal();
 registerHevy();
 registerCallbacks();
+registerWatches();
 registerChats();
 registerBackup();
 

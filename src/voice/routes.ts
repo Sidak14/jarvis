@@ -1,3 +1,5 @@
+import { spokenName } from "./spoken";
+import { takeOpening } from "../callback/store";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { settings } from "../settings";
 import fs from "node:fs";
@@ -47,7 +49,11 @@ export interface VoiceDeps {
     reply(key: string, channel: "voice", text: string, onProgress?: (text: string) => void, extra?: string, onText?: (delta: string) => void): Promise<string>;
     warm?: (key: string) => void;
     end?: (key: string) => void;
+    /** Something was said on this call without the model. */
+    heard?: (key: string, channel: "voice", him: string, jarvis: string) => void;
   } | null;
+  /** The words that open a call-back, once per call; null on any other call. */
+  opening?: (callId: string) => string | null;
   now?: () => Date;
   log?: (m: string) => void;
   /** Abbreviations to say in full on calls (data/abbreviations.json), or null to leave the text as it is. */
@@ -67,8 +73,6 @@ const isAuthorized = (header: string | undefined, secret: string | undefined): b
 
 
 /** One spoken answer in OpenAI chat-completions form: a stream of server-sent events (what Vapi asks for), or plain JSON. */
-/** The voice says "Gurveer" badly; spelled like this it comes out right. */
-export const spokenName = (text: string) => text.replace(/\bGurveer\b/g, "Gur-veer");
 
 const chunkOf = (delta: object, finish: string | null) =>
   `data: ${JSON.stringify({ id: "chatcmpl-jarvis", created: Math.floor(Date.now() / 1000), model: "jarvis", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -146,6 +150,13 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     const started = performance.now();
     const assistant = deps.assistant;
     const id = call.id;
+    // A call-back he has just picked up: what to say was written before it rang, so it is said at once.
+    const opening = deps.opening?.(id);
+    if (opening) {
+      assistant.heard?.(id, "voice", said.trim().slice(0, 1000), opening);
+      logToolCall(deps.db, id, "assistant", "ok", 0, undefined, now());
+      return done(spokenName(opening));
+    }
     const run = (progress?: (text: string) => void, onText?: (delta: string) => void) => assistant.reply(id, "voice", said.trim().slice(0, 1000), progress, extra || undefined, onText);
     const expander = new StreamExpander(deps.expansions?.() ?? null);
     if (body.stream === false) {
@@ -266,6 +277,7 @@ function voiceAssistant(): VoiceDeps["assistant"] {
   return {
     warm: (key) => a.warm(key, "voice"),
     end: (key) => a.end(key),
+    heard: (key, channel, him, jarvis) => a.heard(key, channel, him, jarvis),
     reply: async (key, _channel, text, onProgress, extra, onText) => {
       // A call switched into journal mode ("let's journal"): the journal's engine answers, and the turns are written to the journal.
       if (phoneJournal.has(key) && journalEngine) {
@@ -291,6 +303,7 @@ export const voiceRoutes = createVoiceApp({
   assistantId: savedAssistantId,
   notify,
   assistant: voiceAssistant(),
+  opening: (callId) => takeOpening(db, callId),
   expansions: () => (settings.bool("voice.say_abbreviations_in_full") ? loadExpansions() : null),
   live: liveCalls,
   onCallEnded: (call) => onCallEnded?.(call),

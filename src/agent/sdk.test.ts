@@ -11,7 +11,7 @@ const PHRASE = "open sesame";
 /** What the pretend model does with one message: call tools (through the real hook), then say something. */
 type Step = (use: (name: string, args?: unknown) => Promise<string>) => Promise<string>;
 
-function setup(steps: Step[], opts: { shell?: boolean } = {}) {
+function setup(steps: Step[], opts: { shell?: boolean; quietMs?: { first: number; next: number }; extra?: AgentTool[] } = {}) {
   const ran: string[] = [];
   const sent: string[] = [];
   const opened: Options[] = [];
@@ -25,7 +25,7 @@ function setup(steps: Step[], opts: { shell?: boolean } = {}) {
     const use = async (name: string, args: unknown = {}) => {
       const t = mine.find((x) => x.name === name);
       const hook = options.hooks!.PreToolUse![0].hooks[0];
-      const verdict = (await hook({ hook_event_name: "PreToolUse", tool_name: t ? `mcp__jarvis__${name}` : name } as never, "id", { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecisionReason?: string } };
+      const verdict = (await hook({ hook_event_name: "PreToolUse", tool_name: t ? `mcp__jarvis__${name}` : name, tool_input: args } as never, "id", { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecisionReason?: string } };
       if (verdict.hookSpecificOutput) return `DENIED ${verdict.hookSpecificOutput.permissionDecisionReason}`;
       if (!t) return (ran.push(name), "ran");
       return run(t, args);
@@ -47,7 +47,9 @@ function setup(steps: Step[], opts: { shell?: boolean } = {}) {
     mcpServer: (t, run) => ((tools = t), (handlers = run), {} as never),
     model: "sonnet",
     shell: opts.shell ?? true,
-    tools: [tool("look", "free", "Looking."), tool("lights", "confirm"), tool("web_search", "free")],
+    tools: [tool("look", "free", "Looking."), tool("lights", "confirm"), tool("web_search", "free"), ...(opts.extra ?? [])],
+    quietMs: opts.quietMs,
+    publicUrl: async (u) => u === "https://example.com/",
     systemPrompt: () => "SYSTEM",
     phrase: () => PHRASE,
     confirmWith: (ch: Channel) => (ch === "voice" ? "passphrase" : "yes"),
@@ -108,6 +110,48 @@ describe("assistant on the Agent SDK", () => {
     assert.equal(await s.engine.respond(c, "open sesame", "voice"), "Up two days.");
     assert.deepEqual(s.ran, ["Bash"]);
     assert.ok(!/sesame/i.test(JSON.stringify([s.sent, c.history])), "the passphrase never reaches the model");
+  });
+
+  it("reads public pages without the passphrase, but nothing at home", async () => {
+    const s = setup([async (use) => `${await use("WebSearch", { query: "x" })} / ${await use("WebFetch", { url: "https://example.com/" })} / ${await use("WebFetch", { url: "http://127.0.0.1:8080/" })}`]);
+    assert.match(await s.engine.respond(s.conv(false), "look it up", "voice"), /^ran \/ ran \/ DENIED Locked/);
+  });
+
+  it("never reads out a result written for the model: it is told, and says it in its own words", async () => {
+    const job: AgentTool = { name: "job", description: "", schema: z.object({}), gate: "confirm", forModel: true, run: async () => "Started. Tell him that in one short sentence." };
+    const s = setup([async (use) => (await use("job"), "What's the passphrase?"), async () => "Started, I'll ring you."], { extra: [job] });
+    const c = s.conv(false);
+    await s.engine.respond(c, "do it", "voice");
+    assert.equal(await s.engine.respond(c, "open sesame", "voice"), "Started, I'll ring you.");
+    assert.match(s.sent[1], /Tell him that in one short sentence/);
+    assert.ok(!/sesame/i.test(JSON.stringify(s.sent)));
+  });
+
+  it("does not take the rest of his sentence for a wrong passphrase when he cut the question off", async () => {
+    let started = () => {};
+    const talking = new Promise<void>((r) => (started = r));
+    const s = setup([async (use) => (await use("lights"), started(), await new Promise((r) => setTimeout(r, 30)), "What's the passphrase?"), async () => "The kitchen ones, got it."]);
+    const c = s.conv(false);
+    const first = s.engine.respond(c, "turn on", "voice");
+    await talking;
+    const second = s.engine.respond(c, "the kitchen lights", "voice");
+    await first;
+    assert.equal(await second, "The kitchen ones, got it.");
+    assert.equal(c.failures, 0);
+  });
+
+  it("on a call, says nothing about a quick tool and gives updates during long work", async () => {
+    const s = setup([async (use) => (await use("look"), "Red."), async (use) => (await use("look"), await new Promise((r) => setTimeout(r, 170)), "Red still.")], { quietMs: { first: 20, next: 50 } });
+    const c = s.conv(false);
+    const notes: string[] = [];
+    await s.engine.respond(c, "colour?", "voice", (n) => notes.push(n));
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(notes.length, 0);
+    await s.engine.respond(c, "again", "voice", (n) => notes.push(n));
+    assert.deepEqual(notes.slice(0, 3), ["Looking.", "Still looking.", "Still working on it."]);
+    const n = notes.length;
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(notes.length, n, "quiet once it has answered");
   });
 
   it("has no shell or file tools when the shell is switched off", async () => {

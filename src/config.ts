@@ -134,6 +134,8 @@ const schema = z.object({
   ASSISTANT_ENGINE: z.enum(["sdk", "gateway"]).default("sdk"),
   /** A Claude Code model name or alias (sonnet, opus, haiku). */
   ASSISTANT_MODEL: z.string().min(1).default("sonnet"),
+  /** The model on phone calls, where speed counts. Default: the same as ASSISTANT_MODEL. */
+  ASSISTANT_VOICE_MODEL: z.string().min(1).optional(),
   /** Shell, files and web for the assistant: at once on Telegram, after the passphrase on a call. */
   ASSISTANT_SHELL: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
 

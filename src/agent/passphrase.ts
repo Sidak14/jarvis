@@ -42,6 +42,9 @@ const sameWord = (heard: string, wanted: string) => {
 export function saidPassphrase(said: string, phrase: string | undefined): boolean {
   const want = normaliseWords(phrase ?? "").split(" ").filter(Boolean);
   if (want.length === 0) return false;
+  // Speech-to-text may cut one word in two ("sesa me"): the same letters in the same order are the same words.
+  const run = want.join("");
+  if (run.length >= 8 && normaliseWords(said).replace(/ /g, "").includes(run)) return true;
   const heard = normaliseWords(said).split(" ").filter(Boolean);
   const need = want.length >= 4 ? want.length - 1 : want.length;
   // The longest run of wanted words found, in order (not necessarily next to each other), in what was heard.
@@ -52,6 +55,15 @@ export function saidPassphrase(said: string, phrase: string | undefined): boolea
     }
   }
   return best[want.length][heard.length] >= need;
+}
+
+/** He didn't hear the question, or needs a moment: not a wrong answer. */
+export const askedAgain = (said: string) => /^(what|sorry|pardon|huh|hello|hey|hang on|hold on|wait|one sec(ond)?|say (that|it) again|come again|what (s|is|was) that)( (what|jarvis|sorry|was that|did you say|a sec(ond)?|please))*$/.test(normaliseWords(said));
+
+/** Short enough to be a wrong passphrase. Anything longer is him still talking, not a try. */
+export function isShortAttempt(said: string, phrase: string | undefined): boolean {
+  const count = (s: string) => normaliseWords(s).split(" ").filter(Boolean).length;
+  return count(said) <= count(phrase ?? "") + 2;
 }
 
 /** Is this short enough to be an attempt at the passphrase (and not a new request)? */

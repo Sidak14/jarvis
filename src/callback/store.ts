@@ -26,6 +26,8 @@ export interface Callback {
   arm_until: string | null;
   after_min: number | null;
   trigger_key: string | null;
+  /** The first words of the call, written before it rings. */
+  opening: string | null;
 }
 
 export function createCallbackTables(db: Database.Database): void {
@@ -52,6 +54,7 @@ export function upgradeCallbackTables(db: Database.Database): void {
   addColumnIfMissing(db, "callbacks", "arm_until", "TEXT");
   addColumnIfMissing(db, "callbacks", "after_min", "INTEGER");
   addColumnIfMissing(db, "callbacks", "trigger_key", "TEXT");
+  addColumnIfMissing(db, "callbacks", "opening", "TEXT");
 }
 
 export const MAX_OPEN = 10;
@@ -101,6 +104,16 @@ export const byStatus = (db: Database.Database, status: CallbackStatus) => db.pr
 
 export function setStatus(db: Database.Database, id: number, status: CallbackStatus, now: Date, extra: { result?: string; callId?: string } = {}): void {
   db.prepare(`UPDATE callbacks SET status = ?, result = COALESCE(?, result), call_id = COALESCE(?, call_id), updated_at = ? WHERE id = ?`).run(status, extra.result ?? null, extra.callId ?? null, now.toISOString(), id);
+}
+
+export const setOpening = (db: Database.Database, id: number, words: string) => void db.prepare(`UPDATE callbacks SET opening = ? WHERE id = ?`).run(words.slice(0, 1200), id);
+
+/** What to say first on this call, once. null when it isn't a call-back, or it has been said. */
+export function takeOpening(db: Database.Database, callId: string): string | null {
+  const row = db.prepare(`SELECT id, opening FROM callbacks WHERE call_id = ? AND status = 'calling'`).get(callId) as { id: number; opening: string | null } | undefined;
+  if (!row?.opening) return null;
+  db.prepare(`UPDATE callbacks SET opening = NULL WHERE id = ?`).run(row.id);
+  return row.opening;
 }
 
 /** Rings are not placed in the quiet hours (11pm to 7am Sydney): the answer goes to Telegram instead. */

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { clean } from "../voice/sanitize";
 import type { ChatMessage, Gateway, ToolSpec } from "./gateway";
-import { lookslikeAttempt, saidPassphrase } from "./passphrase";
+import { askedAgain, isShortAttempt, lookslikeAttempt, saidPassphrase } from "./passphrase";
 import { ToolNote, type AgentTool, type Channel, type ToolContext } from "./types";
 
 // The agent: one loop that is the same for Telegram and for phone calls. The model decides which tools to call; THIS code decides
@@ -14,6 +14,7 @@ const HISTORY_MESSAGES = 60; // counted in messages, but whole turns are dropped
 const KEPT_TOOL_CHARS = 1500;
 const PENDING_MS = 5 * 60_000;
 const PHRASE_TRIES = 3;
+const LONG_MISSES = 8;
 const MAX_TOOL_TEXT = 6000;
 
 export interface Pending {
@@ -22,6 +23,8 @@ export interface Pending {
   summary: string;
   gate: "yes" | "passphrase";
   createdAt: number;
+  /** The question has been put to him. Until then, nothing he says is an answer to it. */
+  asked: boolean;
 }
 
 /** What is remembered between messages of one conversation (one Telegram chat, or one phone call). */
@@ -29,6 +32,10 @@ export class Conversation {
   history: ChatMessage[] = [];
   pending: Pending | null = null;
   failures = 0;
+  /** Longer things said while the passphrase was awaited, which had no passphrase in them (so guesses can't be hidden in sentences for ever). */
+  longMisses = 0;
+  /** Set when a parked tool has run and the model must tell him about it: what to pass to the model instead of his words. */
+  carryOn: string | null = null;
   locked = false;
   /** The passphrase was given on this phone call: nothing else on this call asks for it again. */
   verified = false;
@@ -53,6 +60,9 @@ export interface EngineDeps {
   onLocked?: () => void;
   log?: (m: string) => void;
 }
+
+/** His own Telegram chat, or a call on which he gave the passphrase (caller ID alone can be faked). */
+export const isTrusted = (c: Conversation, channel: Channel) => !c.locked && (channel === "voice" ? c.verified : c.owner);
 
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead|go for it|please do|yes please|that's right|correct)\b[\s.!]*$/i;
 const NO = /^(no|nope|nah|cancel|stop|never ?mind|forget it|don'?t|leave it|abort)\b/i;
@@ -99,6 +109,15 @@ export function createGate(deps: Omit<EngineDeps, "gateway" | "tools" | "systemP
   };
   const remember = (c: Conversation, user: string, assistant: string) => rememberTurn(c, [{ role: "user", content: user }, { role: "assistant", content: assistant }]);
 
+  /** Runs the parked tool. Its result is what he hears, unless it was written for the model (then c.carryOn holds it). */
+  async function finish(c: Conversation, p: Pending, ctx: ToolContext, how: string): Promise<string> {
+    if (p.tool.working && !p.tool.forModel) ctx.say?.(p.tool.working);
+    const result = await execute(p.tool, p.args, ctx);
+    if (p.tool.forModel) c.carryOn = `(He ${how}. ${p.tool.name} has now run, do not call it again for this. What it returned, for you and not to be read out: ${result})`;
+    else remember(c, `(${how})`, result);
+    return result;
+  }
+
   /** Deals with the owner's answer to a parked action, in code. Returns the reply, or null if the message is something else. */
   async function answerPending(c: Conversation, text: string, ctx: ToolContext): Promise<string | null> {
     const p = c.pending;
@@ -119,15 +138,22 @@ export function createGate(deps: Omit<EngineDeps, "gateway" | "tools" | "systemP
         return null;
       }
       c.pending = null;
-      if (p.tool.working) ctx.say?.(p.tool.working);
-      const result = await execute(p.tool, p.args, ctx);
-      remember(c, "(confirmed)", result);
-      return result;
+      return finish(c, p, ctx, "confirmed");
     }
     // passphrase
     if (c.locked) {
       c.pending = null;
       return "I can't do that on this call.";
+    }
+    const heard = saidPassphrase(short, deps.phrase());
+    if (!p.asked && !heard) {
+      c.pending = null; // he was still talking when the question was being prepared: carry on with what he says
+      return null;
+    }
+    if (askedAgain(short)) return "What's the passphrase?";
+    if (!heard && !isShortAttempt(short, deps.phrase()) && lookslikeAttempt(short, deps.phrase()) && ++c.longMisses < LONG_MISSES) {
+      c.pending = null;
+      return null;
     }
     if (!lookslikeAttempt(short, deps.phrase())) {
       log(`pending ${p.tool.name} dropped: the message was too long to be a passphrase attempt`);
@@ -136,16 +162,14 @@ export function createGate(deps: Omit<EngineDeps, "gateway" | "tools" | "systemP
     }
     // The recogniser sometimes splits one phrase into two messages ("Bro," then "just do it, please"): try them together too.
     const joined = c.lastAttempt && now().getTime() - c.lastAttempt.at < 20_000 ? `${c.lastAttempt.text} ${short}` : null;
-    if (saidPassphrase(short, deps.phrase()) || (joined !== null && saidPassphrase(joined, deps.phrase()))) {
+    if (heard || (joined !== null && saidPassphrase(joined, deps.phrase()))) {
       log(`passphrase accepted${joined !== null && !saidPassphrase(short, deps.phrase()) ? " (from two messages)" : ""}; running ${p.tool.name}`);
       c.lastAttempt = null;
       c.failures = 0;
       c.pending = null;
       if (ctx.channel === "voice") c.verified = true; // once per call
-      if (p.tool.working) ctx.say?.(p.tool.working);
-      const result = await execute(p.tool, p.args, ctx);
-      remember(c, "(gave the passphrase)", result);
-      return result;
+      ctx.trusted = true;
+      return finish(c, p, ctx, "gave the passphrase");
     }
     c.failures++;
     c.lastAttempt = { text: short, at: now().getTime() };
@@ -163,17 +187,15 @@ export function createGate(deps: Omit<EngineDeps, "gateway" | "tools" | "systemP
 
   /** One tool call from the model: run it now, or park it and tell the model what to ask. */
   async function runTool(c: Conversation, tool: AgentTool, args: unknown, ctx: ToolContext): Promise<string> {
-    if (tool.gate === "free" || (c.verified && ctx.channel === "voice" && !c.locked)) {
-      const result = await execute(tool, args, ctx);
-      if (tool.gate !== "free" && tool.working) ctx.say?.(tool.working);
-      return result;
-    }
-    const gate = tool.gate === "passphrase" || deps.confirmWith(ctx.channel) === "passphrase" ? "passphrase" : "yes";
+    const checked = tool.gateFor ? tool.schema.safeParse(args ?? {}) : null;
+    const needs = checked?.success ? tool.gateFor!(checked.data as never, ctx) : tool.gate;
+    if (needs === "free" || (c.verified && ctx.channel === "voice" && !c.locked)) return execute(tool, args, ctx);
+    const gate = needs === "passphrase" || deps.confirmWith(ctx.channel) === "passphrase" ? "passphrase" : "yes";
     const parsed = tool.schema.safeParse(args);
     if (!parsed.success) return "That request wasn't in the right form.";
     if (c.pending && c.pending.tool !== tool) return "One thing at a time: ask the owner about the first action before this one.";
     const summary = tool.describe ? tool.describe(parsed.data as never) : tool.name;
-    c.pending = { tool, args: parsed.data, summary, gate, createdAt: now().getTime() };
+    c.pending = { tool, args: parsed.data, summary, gate, createdAt: now().getTime(), asked: false };
     return gate === "passphrase"
       ? `NOT DONE YET. This needs the owner's passphrase. Say in one short sentence that you can do it (${summary}) and ask: what's the passphrase? You do not know the passphrase and must never guess, hint at it or discuss it. Their next message is checked by a separate program, not by you.`
       : `NOT DONE YET. This needs the owner's confirmation. Ask in one short sentence: ${summary}? They will answer yes or no. Do not say it is done.`;
@@ -189,11 +211,14 @@ export function createEngine(deps: EngineDeps) {
 
   /** One owner message in, the words to say or send out. `onWorking` is called once if tools are about to take a moment. */
   async function respond(c: Conversation, text: string, channel: Channel, onProgress?: (text: string) => void, extra?: string, onText?: (delta: string) => void): Promise<string> {
-    const ctx: ToolContext = { now: now(), channel, callId: c.callId, say: onProgress };
+    const ctx: ToolContext = { now: now(), channel, callId: c.callId, trusted: isTrusted(c, channel), say: onProgress };
     c.touched = now().getTime();
 
     const direct = await answerPending(c, text, ctx);
-    if (direct !== null) return direct;
+    if (c.carryOn !== null) {
+      text = c.carryOn;
+      c.carryOn = null;
+    } else if (direct !== null) return direct;
 
     const messages: ChatMessage[] = [{ role: "system", content: deps.systemPrompt(channel, ctx.now, extra) }, ...c.history, { role: "user", content: text }];
     const turnStart = messages.length - 1; // the owner's message
@@ -209,6 +234,7 @@ export function createEngine(deps: EngineDeps) {
           continue;
         }
         const said = (turn.content ?? "").trim() || "Sorry, I didn't get that. Could you say it another way?";
+        if (c.pending) c.pending.asked = true;
         rememberTurn(c, [...messages.slice(turnStart).filter((m) => m.role !== "system"), { role: "assistant", content: said }]);
         return said;
       }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
-import { addCallback, armOnEvent, fire, byStatus, createCallbackTables, getCallback, MAX_OPEN, quietNow, setStatus, spokenText } from "./store";
+import { addCallback, armOnEvent, fire, byStatus, createCallbackTables, getCallback, MAX_OPEN, quietNow, setOpening, setStatus, spokenText, takeOpening, upgradeCallbackTables } from "./store";
 import { vapiCalls } from "../voice/vapi-api";
 
 const NOW = new Date("2026-12-16T02:00:00Z"); // 13:00 Sydney
@@ -29,6 +29,18 @@ describe("call-backs", () => {
     assert.throws(() => addCallback(d, { note: "z" }, NOW), /too many/);
     setStatus(d, id, "done", NOW);
     addCallback(d, { note: "ok now" }, NOW);
+  });
+
+  it("the opening of a call-back is said once, on its own call only", () => {
+    const d = db();
+    upgradeCallbackTables(d);
+    const id = addCallback(d, { note: "x" }, NOW);
+    setOpening(d, id, "Hey, it's Jarvis.");
+    assert.equal(takeOpening(d, "c1"), null, "not ringing yet");
+    setStatus(d, id, "calling", NOW, { callId: "c1" });
+    assert.equal(takeOpening(d, "other"), null);
+    assert.equal(takeOpening(d, "c1"), "Hey, it's Jarvis.");
+    assert.equal(takeOpening(d, "c1"), null);
   });
 
   it("does not ring between 11pm and 7am Sydney", () => {
