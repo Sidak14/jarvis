@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en-AU"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="robots" content="noindex">
+<title>Server screen</title>
+<link rel="stylesheet" href="/screen.css"><script type="module" src="/screen.js"></script>
+</head><body>
+<div id="app">
+  <div id="screen"></div>
+  <p id="msg" role="status">Connecting…</p>
+  <div id="bar" role="toolbar" aria-label="Keys">
+    <button id="kbd" class="main" aria-pressed="false">⌨ Keyboard</button>
+    <button id="zoom" aria-pressed="false">Zoom</button>
+    <button id="drag" aria-pressed="false">Drag</button>
+    <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button>
+    <button data-hold="Control" aria-pressed="false">Ctrl</button><button data-hold="Alt" aria-pressed="false">Alt</button>
+    <button data-key="ArrowLeft" aria-label="Left">←</button><button data-key="ArrowUp" aria-label="Up">↑</button><button data-key="ArrowDown" aria-label="Down">↓</button><button data-key="ArrowRight" aria-label="Right">→</button>
+    <button data-key="Enter">Enter</button>
+  </div>
+  <textarea id="typing" aria-label="Type to the server" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" tabindex="-1"></textarea>
+</div></body></html>

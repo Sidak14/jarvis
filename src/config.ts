@@ -122,6 +122,10 @@ const schema = z.object({
 
   // This computer's screen in the browser (VNC through its own Cloudflare Access hostname; linux/README.md). Set = a "Server screen" link in the nav.
   SCREEN_URL: z.url({ protocol: /^https$/ }).optional(),
+  // The page behind it (src/screen/): its port on this computer, and the Access team and application (AUD tag) whose login it accepts.
+  SCREEN_PORT: z.coerce.number().int().min(1).max(65535).default(6080),
+  SCREEN_ACCESS_TEAM: z.string().regex(/^[a-z0-9-]+\.cloudflareaccess\.com$/).optional(),
+  SCREEN_ACCESS_AUD: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 
   // The iCloud login and its Python (pyicloud), for Find My (tools/icloud/, src/location/findmy.ts). Missing folder = Find My is off.
   ICLOUD_DIR: z.string().min(1).default(path.join(os.homedir(), ".local", "opt", "pyicloud")),

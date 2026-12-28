@@ -1,0 +1,13 @@
+# The screen as a web page with a keyboard button for phones (src/screen/), on 127.0.0.1:6080. Reached through Cloudflare only.
+[Unit]
+Description=Screen web page (127.0.0.1:6080)
+After=network.target
+
+[Service]
+WorkingDirectory=%h/jarvis
+ExecStart=/usr/bin/node %h/jarvis/dist/screen/main.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
