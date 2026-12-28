@@ -533,7 +533,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
       const voice = monthSpend(deps.db, ctx.now);
       const aiCap = settings.num("ai.monthly_cap_usd");
       const voiceCap = settings.num("voice.monthly_cap_usd");
-      return `AI this month: US$${ai.toFixed(2)} of a US$${aiCap} cap. Phone calls this month: US$${voice.toFixed(2)} of a US$${voiceCap} cap. AI calls today: ${aiCallsToday(deps.db, ctx.now)} (no daily limit). Computer (Claude Code) jobs run on his Claude subscription, not these caps.`;
+      return `AI this month: US$${ai.toFixed(2)} of a US$${aiCap} cap. Phone calls this month: US$${voice.toFixed(2)} of a US$${voiceCap} cap. AI calls today: ${aiCallsToday(deps.db, ctx.now)} (no daily limit). Computer (Claude Code) jobs, and the assistant itself on the SDK engine, run on his Claude subscription, not these caps.`;
     },
   });
 

@@ -1,7 +1,7 @@
 # Jarvis on Ubuntu (moving off the Mac mini)
 
 Target: a Lenovo ThinkCentre Tiny (i5, 7th gen) running **Ubuntu 24.04 LTS Desktop**, user `mahendra`, repo at `~/jarvis`,
-logging in automatically to the **Ubuntu on Xorg** session (Claude Code's computer use controls that screen). Home Assistant,
+logging in automatically to the **Ubuntu on Xorg** session. Home Assistant,
 Beeper Server and Jarvis run as systemd *user* units with lingering on, so they start at boot; cloudflared is a system service.
 
 ## What is different from the Mac
@@ -69,6 +69,24 @@ The timeline it already built is just files in `data/`, so the page keeps workin
 - After `git pull`: `npm ci && npm run build && systemctl --user restart jarvis`.
 - Cameras screen: at login `linux/cameras-kiosk.sh` opens the Cameras page full screen on the Lenovo's display. Alt+F4 closes it,
   running the script opens it again (if Firefox crashes or is killed, the script reopens it by itself), and deleting `~/.config/autostart/jarvis-cameras.desktop` stops it opening at login.
+
+## The virtual desktop
+
+The browser Jarvis drives runs on a screen that exists only in memory (`:99`), so the monitor keeps showing the cameras and
+nobody at home sees it work. Three user units: `jarvis-xvfb` (the screen), `jarvis-browser` (Chrome, `linux/virtual-browser.sh`)
+and `jarvis-vscreen-vnc` (that screen over VNC on `127.0.0.1:5901`).
+
+One-time sign-in:
+
+1. `claude`, then `/login` with the Claude account. A `claude setup-token` token or an API key does **not** work with Chrome.
+2. `systemctl --user start jarvis-xvfb jarvis-browser jarvis-vscreen-vnc`
+3. From a laptop: `ssh -L 5901:localhost:5901 mahendra@<this computer>`, then point a VNC viewer at `localhost:5901`.
+4. In that Chrome: install the Claude extension, sign in to it with the same account, and sign in to the sites you want it to use.
+5. Run `claude --chrome` once, ask it to list the connected browsers, and put this one's deviceId in `.env` as `BROWSER_DEVICE_ID`.
+6. `systemctl --user restart jarvis`.
+
+Chrome on the real monitor would share the same profile, so while `jarvis-browser` runs, opening Chrome there opens its window on
+the virtual screen instead. Use Firefox on the monitor, or stop `jarvis-browser` first.
 
 ## Screen from anywhere
 

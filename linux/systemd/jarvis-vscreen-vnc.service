@@ -1,0 +1,13 @@
+# The virtual screen over VNC, on this computer only (no password: never bind it to the network). Reach it with an SSH tunnel.
+[Unit]
+Description=Jarvis virtual screen over VNC (127.0.0.1:5901)
+Requires=jarvis-xvfb.service
+After=jarvis-xvfb.service
+
+[Service]
+ExecStart=/usr/bin/x11vnc -display :99 -localhost -no6 -rfbport 5901 -nopw -forever -shared -xkb -noxrecord
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

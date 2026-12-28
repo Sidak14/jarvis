@@ -1,0 +1,13 @@
+# Chrome on the virtual screen (linux/virtual-browser.sh).
+[Unit]
+Description=Jarvis browser (Chrome on :99)
+Requires=jarvis-xvfb.service
+After=jarvis-xvfb.service network-online.target
+
+[Service]
+ExecStart=%h/jarvis/linux/virtual-browser.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

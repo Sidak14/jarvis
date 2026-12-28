@@ -4,16 +4,16 @@
 # `loginctl enable-linger $USER`, it starts at boot without anyone logging in.
 [Unit]
 Description=Jarvis server (127.0.0.1:8080)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target jarvis-browser.service
+Wants=network-online.target jarvis-browser.service
 
 [Service]
 WorkingDirectory=%h/jarvis
 ExecStart=/usr/bin/node %h/jarvis/dist/server.js
 Restart=always
 RestartSec=5
-# The computer agent (Claude Code) controls the screen of the auto-login "Ubuntu on Xorg" session.
-Environment=DISPLAY=:0
+# Anything Jarvis opens goes to the virtual screen, not the monitor showing the cameras (jarvis-xvfb.service).
+Environment=DISPLAY=:99
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 StandardOutput=append:%h/jarvis/logs/server.out.log
 StandardError=append:%h/jarvis/logs/server.err.log

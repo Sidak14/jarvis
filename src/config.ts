@@ -130,6 +130,13 @@ const schema = z.object({
   // This computer's Chrome (Claude extension, signed in to Facebook) for Marketplace searches: its deviceId in Claude in Chrome. Empty = off.
   BROWSER_DEVICE_ID: z.string().uuid().optional(),
 
+  // The assistant's engine: "sdk" = Claude Code (Agent SDK) on this computer's Claude login; "gateway" = the old loop through the AI Gateway.
+  ASSISTANT_ENGINE: z.enum(["sdk", "gateway"]).default("sdk"),
+  /** A Claude Code model name or alias (sonnet, opus, haiku). */
+  ASSISTANT_MODEL: z.string().min(1).default("sonnet"),
+  /** Shell, files and web for the assistant: at once on Telegram, after the passphrase on a call. */
+  ASSISTANT_SHELL: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
+
   // Voice: phone calls with Jarvis through Vapi + Twilio (see README "Voice"). Everything here is optional until you set it up.
   VOICE_ENABLED: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
   /** Google Maps (Geocoding API) key: finds the real address of a place I name. Without it addresses are saved as typed, unverified. */
