@@ -55,6 +55,38 @@ function setup() {
   return { ...j, tool, run, attached };
 }
 
+describe("Marketplace jobs", () => {
+  it("get only look-only browser tools, and stay that way when continued or resumed after a restart", () => {
+    const fake = fakeClaude();
+    const db = new Database(":memory:");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-jobs-"));
+    const make = () => new AgentJobs({ db, dir, browser: "device-1", launch: fake.launch, isAlive: fake.isAlive, kill: fake.kill, pollMs: 5 });
+    const jobs = make();
+    const lookOnly = (args: string[]) => {
+      assert.ok(!args.includes("--dangerously-skip-permissions"));
+      assert.equal(args[args.indexOf("--tools") + 1], "", "no commands or files");
+      assert.ok(args.includes("--strict-mcp-config"), "no connected accounts");
+      assert.doesNotMatch(args[args.indexOf("--allowedTools") + 1], /computer|form_input|javascript|batch|upload/);
+      assert.match(args[args.indexOf("--disallowedTools") + 1], /__computer,.*javascript_tool,.*form_input/);
+    };
+    const first = jobs.start({ task: "find a desk", mode: "callback", browse: true });
+    lookOnly(fake.procs[0].args);
+    db.prepare(`UPDATE agent_jobs SET session_id = 'mk', status = 'done' WHERE id = ?`).run(first.id);
+    const second = jobs.start({ task: "cheaper ones", mode: "callback", resume: "mk" });
+    lookOnly(fake.procs[1].args);
+    fake.alive.delete(fake.procs[1].pid);
+    db.prepare(`UPDATE agent_jobs SET session_id = NULL WHERE id = ?`).run(second.id);
+    make().recover();
+    lookOnly(fake.procs[2].args);
+    jobs.start({ task: "tidy my downloads", mode: "callback" });
+    assert.ok(fake.procs[3].args.includes("--dangerously-skip-permissions"), "the computer tool is unchanged");
+  });
+  it("is not offered when no browser is set up", () => {
+    assert.equal(setup().tool("marketplace"), undefined);
+    assert.throws(() => jobsWith().jobs.start({ task: "x", mode: "callback", browse: true }), /isn't set up/);
+  });
+});
+
 describe("Claude Code output", () => {
   it("turns stream-json lines into session, text, tool and done events", () => {
     assert.deepEqual(parseLine(JSON.stringify({ type: "system", subtype: "init", session_id: "s" })), [{ kind: "session", id: "s" }]);

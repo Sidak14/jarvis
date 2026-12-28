@@ -127,6 +127,8 @@ const schema = z.object({
 
   // The iCloud login and its Python (pyicloud), for Find My (tools/icloud/, src/location/findmy.ts). Missing folder = Find My is off.
   ICLOUD_DIR: z.string().min(1).default(path.join(os.homedir(), ".local", "opt", "pyicloud")),
+  // This computer's Chrome (Claude extension, signed in to Facebook) for Marketplace searches: its deviceId in Claude in Chrome. Empty = off.
+  BROWSER_DEVICE_ID: z.string().uuid().optional(),
 
   // Voice: phone calls with Jarvis through Vapi + Twilio (see README "Voice"). Everything here is optional until you set it up.
   VOICE_ENABLED: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),

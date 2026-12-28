@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type Database from "better-sqlite3";
+import { browseArgs } from "./browse";
 import { AGENT_SYSTEM } from "./run";
 
 // Claude Code jobs that outlive the server. Each job is `claude -p` started in its own process group with its output going to a
@@ -27,6 +28,8 @@ export interface JobRow {
   result: string | null;
   started_at: string;
   finished_at: string | null;
+  /** 1: a look-only browser job (browse.ts), and so is anything that continues it. */
+  browse: number;
 }
 
 export type JobEvent = { kind: "session"; id: string } | { kind: "text"; text: string } | { kind: "tool"; name: string; input: Record<string, unknown> } | { kind: "done"; ok: boolean; text: string };
@@ -47,6 +50,8 @@ export function createAgentJobTables(db: Database.Database): void {
       finished_at TEXT
     );
   `);
+  const cols = db.prepare(`PRAGMA table_info(agent_jobs)`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === "browse")) db.exec(`ALTER TABLE agent_jobs ADD COLUMN browse INTEGER NOT NULL DEFAULT 0`);
 }
 
 /** One line of `claude -p --output-format stream-json --verbose`, as the events Jarvis cares about. Anything else is []. */
@@ -132,6 +137,8 @@ export interface StartOptions {
   callId?: string | null;
   /** A Claude session to continue (--resume). */
   resume?: string | null;
+  /** Look-only, in the browser, with no other access. A continued session keeps what it started with. */
+  browse?: boolean;
 }
 
 export class AgentJobs {
@@ -142,7 +149,7 @@ export class AgentJobs {
   private readonly claimed = new Set<number>();
 
   constructor(
-    private readonly o: { db: Database.Database; dir: string; launch?: Launch; pollMs?: number; isAlive?: (pid: number | null) => boolean; kill?: (pid: number) => void; now?: () => Date; log?: (m: string) => void },
+    private readonly o: { db: Database.Database; dir: string; browser?: string; launch?: Launch; pollMs?: number; isAlive?: (pid: number | null) => boolean; kill?: (pid: number) => void; now?: () => Date; log?: (m: string) => void },
   ) {
     createAgentJobTables(o.db);
   }
@@ -156,6 +163,9 @@ export class AgentJobs {
   }
   running(): JobRow[] {
     return this.o.db.prepare(`SELECT * FROM agent_jobs WHERE status = 'running' ORDER BY id`).all() as JobRow[];
+  }
+  get canBrowse(): boolean {
+    return Boolean(this.o.browser);
   }
   /** The latest job that has a Claude session to continue. */
   latest(): JobRow | undefined {
@@ -176,13 +186,17 @@ export class AgentJobs {
 
   start(s: StartOptions): JobRow {
     if (this.running().length >= MAX_RUNNING) throw new Error("two computer jobs are already running; wait for one or stop one");
+    // A session that read strangers' pages must never be carried on with full access.
+    const browse = s.resume ? Boolean(this.o.db.prepare(`SELECT 1 FROM agent_jobs WHERE session_id = ? AND browse = 1`).get(s.resume)) : Boolean(s.browse);
+    if (browse && !this.o.browser) throw new Error("the browser isn't set up on this server");
     fs.mkdirSync(this.o.dir, { recursive: true, mode: 0o700 });
     const info = this.o.db
-      .prepare(`INSERT INTO agent_jobs (task, status, mode, call_id, out_path, started_at, session_id) VALUES (?, 'running', ?, ?, '', ?, ?)`)
-      .run(s.task.slice(0, 3000), s.mode, s.callId ?? null, this.now().toISOString(), s.resume ?? null);
+      .prepare(`INSERT INTO agent_jobs (task, status, mode, call_id, out_path, started_at, session_id, browse) VALUES (?, 'running', ?, ?, '', ?, ?, ?)`)
+      .run(s.task.slice(0, 3000), s.mode, s.callId ?? null, this.now().toISOString(), s.resume ?? null, browse ? 1 : 0);
     const id = Number(info.lastInsertRowid);
     const out = path.join(this.o.dir, `${id}.jsonl`);
-    const args = ["-p", (s.prompt ?? s.task).slice(0, 8000), "--dangerously-skip-permissions", "--append-system-prompt", AGENT_SYSTEM, "--output-format", "stream-json", "--verbose"];
+    const prompt = (s.prompt ?? s.task).slice(0, 8000);
+    const args = browse ? browseArgs(prompt, this.o.browser!) : ["-p", prompt, "--dangerously-skip-permissions", "--append-system-prompt", AGENT_SYSTEM, "--output-format", "stream-json", "--verbose"];
     if (s.resume) args.push("--resume", s.resume);
     let proc: Proc;
     try {
@@ -248,7 +262,7 @@ export class AgentJobs {
       const fresh = this.get(row.id)!;
       this.o.db.prepare(`UPDATE agent_jobs SET status = 'stopped', finished_at = ?, result = 'cut off by a restart' WHERE id = ?`).run(this.now().toISOString(), row.id);
       try {
-        const again = this.start({ task: fresh.task, prompt: fresh.session_id ? RESUME_PROMPT : fresh.task, mode: fresh.mode, callId: fresh.call_id, resume: fresh.session_id });
+        const again = this.start({ task: fresh.task, prompt: fresh.session_id ? RESUME_PROMPT : fresh.task, mode: fresh.mode, callId: fresh.call_id, resume: fresh.session_id, browse: fresh.browse === 1 });
         this.log(`job #${row.id} was cut off by a restart: carrying on as #${again.id}`);
       } catch (err) {
         this.finish(row.id, false, `It was cut off by a restart and couldn't be started again: ${(err as Error).message}`, true);

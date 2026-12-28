@@ -464,6 +464,40 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   // ---- hands on the Mac (needs his yes on Telegram, the passphrase once on a call)
   // On a call he chooses: stay on the line and hear it work (live), or be rung back with the result (callback).
   const askedMode = new Map<string, { task: string; at: number }>();
+  const startJob = async (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx: ToolContext, browse: boolean): Promise<string> => {
+    const jobs = deps.jobs;
+    if (!jobs) throw new ToolNote("Claude Code isn't set up on this server.");
+    const voice = ctx.channel === "voice" && ctx.callId;
+    if (voice && !a.mode) {
+      askedMode.set(ctx.callId!, { task: a.task, at: ctx.now.getTime() });
+      return "Sure. Do you want to stay on the line and hear it work, or should I call you back when it's done?";
+    }
+    // The task he gave before being asked about the mode is the one to run (the model may shorten it when it asks again).
+    const earlier = voice ? askedMode.get(ctx.callId!) : undefined;
+    if (voice) askedMode.delete(ctx.callId!);
+    const task = earlier && ctx.now.getTime() - earlier.at < 10 * 60_000 && !a.continue ? earlier.task : a.task;
+    const last = a.continue ? jobs.latest() : undefined;
+    const mode = !voice ? "telegram" : a.mode === "live" ? "live" : "callback";
+    let job;
+    try {
+      job = jobs.start({ task: last ? `${last.task} (then: ${task})` : task, prompt: task, mode, callId: ctx.callId ?? null, resume: last?.session_id ?? null, browse });
+    } catch (err) {
+      throw new ToolNote(`That couldn't start: ${(err as Error).message}`);
+    }
+    if (mode === "live") {
+      if (await deps.live?.attach(ctx.callId!, job)) return "Started. Its updates are read out on the call as it works. Say only: Okay, it's going.";
+      jobs.setMode(job.id, "callback");
+      return "Started, but live updates don't work on this call, so he will be rung back with the result. Tell him that in one short sentence.";
+    }
+    if (mode === "callback") return "Started. He will be rung back with the result when it is done. Tell him that in one short sentence.";
+    // Telegram: a short job is answered here; a longer one is sent as a message when it is done (even after a restart).
+    const quick = await jobs.waitFor(job.id, 18_000);
+    if (quick) {
+      if (quick.status === "done") return (quick.result ?? "Done.").slice(0, 3500);
+      throw new ToolNote(`That failed: ${quick.result ?? "no answer"}`);
+    }
+    return "It is still running. Tell him you will message him with the result when it is done, and that he can say continue to keep working on it afterwards.";
+  };
   tools.push({
     name: "computer",
     description:
@@ -472,41 +506,20 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     gate: "confirm",
     describe: ((a: { task: string; continue?: boolean }) => (a.continue ? `carry on with the last job on your Mac: ${a.task.slice(0, 120)}` : `hand this to Claude Code on your Mac: ${a.task.slice(0, 140)}`)) as never,
     working: "On it.",
-    run: async (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx) => {
-      const jobs = deps.jobs;
-      if (!jobs) throw new ToolNote("Claude Code isn't set up on this server.");
-      const voice = ctx.channel === "voice" && ctx.callId;
-      if (voice && !a.mode) {
-        askedMode.set(ctx.callId!, { task: a.task, at: ctx.now.getTime() });
-        return "Sure. Do you want to stay on the line and hear it work, or should I call you back when it's done?";
-      }
-      // The task he gave before being asked about the mode is the one to run (the model may shorten it when it asks again).
-      const earlier = voice ? askedMode.get(ctx.callId!) : undefined;
-      if (voice) askedMode.delete(ctx.callId!);
-      const task = earlier && ctx.now.getTime() - earlier.at < 10 * 60_000 && !a.continue ? earlier.task : a.task;
-      const last = a.continue ? jobs.latest() : undefined;
-      const mode = !voice ? "telegram" : a.mode === "live" ? "live" : "callback";
-      let job;
-      try {
-        job = jobs.start({ task: last ? `${last.task} (then: ${task})` : task, prompt: task, mode, callId: ctx.callId ?? null, resume: last?.session_id ?? null });
-      } catch (err) {
-        throw new ToolNote(`That couldn't start: ${(err as Error).message}`);
-      }
-      if (mode === "live") {
-        if (await deps.live?.attach(ctx.callId!, job)) return "Started. Its updates are read out on the call as it works. Say only: Okay, it's going.";
-        jobs.setMode(job.id, "callback");
-        return "Started, but live updates don't work on this call, so he will be rung back with the result. Tell him that in one short sentence.";
-      }
-      if (mode === "callback") return "Started. He will be rung back with the result when it is done. Tell him that in one short sentence.";
-      // Telegram: a short job is answered here; a longer one is sent as a message when it is done (even after a restart).
-      const quick = await jobs.waitFor(job.id, 18_000);
-      if (quick) {
-        if (quick.status === "done") return (quick.result ?? "Done.").slice(0, 3500);
-        throw new ToolNote(`That failed: ${quick.result ?? "no answer"}`);
-      }
-      return "It is still running. Tell him you will message him with the result when it is done, and that he can say continue to keep working on it afterwards.";
-    },
+    run: (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx) => startJob(a, ctx, false),
   });
+  if (deps.jobs?.canBrowse) {
+    tools.push({
+      name: "marketplace",
+      description:
+        "Search Facebook Marketplace and read listings, in the home computer's browser where he is signed in. Always use this, not computer or web_search, for anything on Marketplace. It can only look: it cannot message sellers yet (say so if he asks; it can suggest the wording). task: what he wants, with price, area, condition and every other detail he gave. On a call, mode works as in computer: 'live' or 'callback', left out unless he already said. To carry on with the results, use computer with continue: true.",
+      schema: z.object({ task: z.string().min(2).max(3000), mode: z.enum(["live", "callback"]).optional() }),
+      gate: "confirm",
+      describe: ((a: { task: string }) => `look on Facebook Marketplace: ${a.task.slice(0, 140)}`) as never,
+      working: "Having a look.",
+      run: (a: { task: string; mode?: "live" | "callback" }, ctx) => startJob(a, ctx, true),
+    });
+  }
 
   // ---- Jarvis's own limits, so it never has to guess about them
   tools.push({

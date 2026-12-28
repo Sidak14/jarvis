@@ -37,7 +37,7 @@ function sendFile(): ((data: Buffer, name: string, caption: string) => Promise<v
   return async (data, name, caption) => void (await api.sendDocument(owner, data, name, caption));
 }
 // Claude Code jobs (the computer tool): they survive restarts, and on a call they can be followed live.
-export const agentJobs = new AgentJobs({ db, dir: path.join(path.dirname(config.DB_PATH), "agent-jobs"), log: (m) => console.log(`[computer] ${m}`) });
+export const agentJobs = new AgentJobs({ db, dir: path.join(path.dirname(config.DB_PATH), "agent-jobs"), browser: config.BROWSER_DEVICE_ID, log: (m) => console.log(`[computer] ${m}`) });
 
 const vapiControlUrl = async (callId: string): Promise<string | null> => {
   if (!config.VAPI_API_KEY) return null;
