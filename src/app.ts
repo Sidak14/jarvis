@@ -76,7 +76,7 @@ app.route("/spotify", spotifyRoutes);
 app.route("/gmail", gmailRoutes);
 app.route("/plans", plansRoutes);
 app.route("/calendar", calendarRoutes);
-// The December gym challenge, for friends: open to anyone with the secret link (see gym/routes.ts).
+// The December gym challenge, for friends: public without a login (see gym/routes.ts).
 app.route("/bypass/gym-challenge", gymRoutes);
 // Old address, so links friends already have still work.
 app.get("/gym-challenge", (c) => c.redirect("/bypass/gym-challenge"));

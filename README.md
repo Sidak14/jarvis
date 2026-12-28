@@ -521,10 +521,9 @@ progress pic), leaderboard with the two fewest highlighted as the forfeit zone, 
 with a celebration, an add/remove members list, and an activity log where every removal can be undone. After 31 Dec (Sydney) it
 locks and shows the final result. Code is in `src/gym/` (`gym.ts` rules, `page.ts`, `photos.ts`, `routes.ts`).
 
-- It is **not** behind the dashboard login. It asks for one shared password (`GYM_PASSWORD` in `.env`, 8+ characters) and remembers it
-  in a signed cookie for 30 days (changing the password logs everyone out). Wrong guesses are limited to 10 per 10 minutes per
-  visitor. Without `GYM_PASSWORD` the page is off (404).
-- It is public through the `/bypass/*` policy. The old `/gym-challenge` address redirects here.
+- The challenge is **public** through the `/bypass/*` policy. Anyone can view names, notes, photos and activity without signing in.
+  While the challenge is open, anyone can log workouts and lifts, upload photos, manage members and undo removals.
+  The old `/gym-challenge` address redirects here.
 - Photos are saved shrunk to JPEG in `data/gym/` (uses macOS `sips`, or ImageMagick on Linux), max 12 MB each. Writes are same-site only and rate limited
   per visitor (60 changes, 10 photos, per 10 minutes).
 - A PR is a lift whose estimated one-rep max (Epley) beats that person's earlier ones for the same exercise; the first lift of an

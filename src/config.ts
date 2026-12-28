@@ -24,8 +24,6 @@ const schema = z.object({
   AUTH_TEST_ENABLED: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
   AUTH_TEST_RESET_SECRET: z.string().min(32).optional(),
 
-  // Shared password for the gym challenge page (/bypass/gym-challenge). Without it the page is off (404).
-  GYM_PASSWORD: z.string().min(8, "must be at least 8 characters").optional(),
   // Shared password for the photo timeline (/bypass/timeline). Without it the page is off (404).
   TIMELINE_PASSWORD: z.string().min(8, "must be at least 8 characters").optional(),
 
@@ -216,7 +214,6 @@ export function redactedConfig(): Record<string, string | number | boolean | und
     OWNER_PHONE: config.OWNER_PHONE ? "***" : undefined,
     GOOGLE_MAPS_API_KEY: config.GOOGLE_MAPS_API_KEY ? "***" : undefined,
     VOICE_OPEN_PHRASE: config.VOICE_OPEN_PHRASE ? "***" : undefined,
-    GYM_PASSWORD: config.GYM_PASSWORD ? "***" : undefined,
     TIMELINE_PASSWORD: config.TIMELINE_PASSWORD ? "***" : undefined,
     DASHBOARD_EMAILS: config.DASHBOARD_EMAILS.length ? `${config.DASHBOARD_EMAILS.length} email(s)` : "none",
   };

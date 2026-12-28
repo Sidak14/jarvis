@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
-import { addMember, closedReason, createGymTables, flagVisitor, isFlagged, logPr, logWorkout, oneRepMax, prankGate, prankNeeds, react, removeItem, restoreItem, standings, streak, activity, records } from "./gym";
+import { addMember, closedReason, createGymTables, logPr, logWorkout, oneRepMax, react, removeItem, restoreItem, standings, streak, activity, records } from "./gym";
+import { config } from "../config";
 import { gymPage } from "./page";
-import { isPhotoFile, sniff } from "./photos";
+import { PHOTO_DIR, isPhotoFile, sniff } from "./photos";
 
 const DEC5 = new Date("2026-12-05T02:00:00Z"); // 5 Dec, midday in Sydney
 const fresh = () => {
@@ -175,137 +179,69 @@ describe("gym challenge", () => {
   });
 });
 
-describe("the clown rule (Saju and Nav)", () => {
-  const at = (s: string) => new Date(`2026-12-05T02:00:${s}Z`);
-  it("turns his first two workouts away and lets the third through with the message", () => {
-    const db = fresh();
-    const s = member(db, "Saju");
-    assert.deepEqual(prankGate(db, s, "workout", at("00")), { block: true, text: "nah doesn't count. Do it 2 more times" });
-    assert.deepEqual(prankGate(db, s, "workout", at("10")), { block: true, text: "nah doesn't count. Do it 1 more time" });
-    assert.deepEqual(prankGate(db, s, "workout", at("20")), { block: false, text: "yea fuck you cunt" });
+it("accepts the first workout and lift for everyone, even on a shared connection", async (t) => {
+  // The routes bind the database at import time. Keep this test isolated from the configured database.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gym-test-"));
+  const original = config.DB_PATH;
+  config.DB_PATH = path.join(dir, "test.db");
+  let testDb: Database.Database | undefined;
+  t.after(() => {
+    testDb?.close();
+    config.DB_PATH = original;
+    fs.rmSync(dir, { recursive: true, force: true });
   });
-  it("lets the photos of that third workout through without counting again, then starts over for the next one", () => {
-    const db = fresh();
-    const s = member(db, "saju");
-    for (const t of ["00", "10", "20"]) prankGate(db, s, "workout", at(t));
-    assert.equal(prankGate(db, s, "workout", at("30")), null, "a second photo in the same go");
-    assert.equal(prankGate(db, s, "workout", at("40")), null);
-    const later = new Date("2026-12-05T02:05:00Z");
-    assert.equal(prankGate(db, s, "workout", later)?.block, true, "the next workout starts at one again");
-  });
-  it("counts workouts and PRs separately, and only for Saju", () => {
-    const db = fresh();
-    const s = member(db, "Saju");
-    const other = member(db, "Rijul");
-    prankGate(db, s, "workout", at("00"));
-    assert.equal(prankGate(db, s, "pr", at("05"))?.text, "nah doesn't count. Do it 2 more times");
-    assert.equal(prankGate(db, other, "workout", at("06")), null);
-    assert.equal(prankGate(db, other, "pr", at("07")), null);
-    assert.equal(prankGate(db, 999, "workout", at("08")), null);
-  });
-  it("leaves him alone when the challenge is closed", () => {
-    const db = fresh();
-    const s = member(db, "Saju");
-    assert.equal(prankGate(db, s, "workout", new Date("2027-01-05T02:00:00Z")), null);
-  });
-  it("treats Nav the same way, but not a name that only starts with Nav", () => {
-    const db = fresh();
-    const nav = member(db, "Nav");
-    const navsirat = member(db, "Navsirat");
-    assert.equal(prankGate(db, nav, "workout", at("00"))?.text, "nah doesn't count. Do it 2 more times");
-    assert.equal(prankGate(db, nav, "workout", at("10"))?.text, "nah doesn't count. Do it 1 more time");
-    assert.equal(prankGate(db, nav, "workout", at("20"))?.text, "yea fuck you cunt");
-    assert.equal(prankGate(db, navsirat, "workout", at("30")), null);
-  });
-  it("puts a clown next to their names, and in place of the medal, and nobody else's", () => {
-    const db = fresh();
-    const [s, n, r] = [member(db, "Saju"), member(db, "Nav"), member(db, "Rijul")];
-    for (const id of [s, n, r]) workout(db, id, "2026-12-02");
-    workout(db, r, "2026-12-03");
-    const html = gymPage(db, DEC5, "/bypass/gym-challenge");
-    assert.match(html, /Saju 🤡/);
-    assert.match(html, /Nav 🤡/);
-    assert.doesNotMatch(html, /Rijul 🤡/);
-    assert.doesNotMatch(html, /class="tag clown"/, "no highlight behind it");
-    assert.match(html, /<span class="rank">🥇<\/span>/, "Rijul is first and keeps his medal");
-    assert.equal((html.match(/<span class="rank">🤡<\/span>/g) ?? []).length, 2, "Saju and Nav show a clown in the rank slot");
-  });
-});
+  const { db } = await import("../db");
+  assert.equal(db.name, config.DB_PATH);
+  testDb = db;
+  const { gymRoutes } = await import("./routes");
+  t.mock.timers.enable({ apis: ["Date"], now: DEC5 });
 
-describe("the clown rule on the page", () => {
-  it("gives the page the pranked members' ids, a pop-up for the message, and the click rules", () => {
-    const db = fresh();
-    member(db, "Rijul");
-    const nav = member(db, "Nav");
-    const saju = member(db, "Saju");
-    const html = gymPage(db, DEC5, "/bypass/gym-challenge");
-    assert.ok(html.includes(`var PRANKED = [${nav},${saju}];`));
-    assert.match(html, /id="prank"/);
-    assert.match(html, /Math\.random\(\) < 0\.4\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); return/);
-    for (const t of ["yea u missed, like your dad should've", "Ooop, missed again", "Too slow cunt hurry up", "Don't touch me"]) assert.ok(html.includes(t), t);
-    assert.match(html, /Math\.random\(\) < 0\.8\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); dodge\(t\)/, "a click that makes the button run away does not count");
-    assert.match(html, /Yea keep clicking, it will work eventually/);
-    assert.match(html, /recentClicks\.length >= 5/);
-    assert.match(html, /\$\("#prank-ok"\)\.addEventListener\("click", reload\)/);
-  });
-  it("gives nobody a clown id when neither is in", () => {
-    const db = fresh();
-    member(db, "Rijul");
-    assert.ok(gymPage(db, DEC5, "/bypass/gym-challenge").includes("var PRANKED = [];"));
-  });
-});
+  const headers = { "cf-connecting-ip": "203.0.113.9" };
+  assert.equal((await gymRoutes.request("/login", { method: "POST" })).status, 404);
+  assert.equal((await gymRoutes.request("/photo/invalid.jpg")).status, 404);
+  const crossSite = await gymRoutes.request("/api/lift", { method: "POST", headers: { ...headers, "sec-fetch-site": "cross-site" } });
+  assert.equal(crossSite.status, 403);
+  const names = ["Saju", "Sajid", "Nav", "Rijul"];
+  const ids = names.map((name) => member(db, name));
 
-describe("the clown rule, round two", () => {
-  const at = (min: number) => new Date(Date.parse("2026-12-05T02:00:00Z") + min * 60_000);
-  it("starts the three tries again 30 minutes after the first one", () => {
-    const db = fresh();
-    const s = member(db, "Saju");
-    assert.equal(prankGate(db, s, "workout", at(0))?.text, "nah doesn't count. Do it 2 more times");
-    assert.equal(prankGate(db, s, "workout", at(20))?.text, "nah doesn't count. Do it 1 more time");
-    // the third try, 31 minutes after the first: the count was wiped, so it is a first try again
-    assert.equal(prankGate(db, s, "workout", at(31))?.text, "nah doesn't count. Do it 2 more times");
-    assert.equal(prankGate(db, s, "workout", at(40))?.text, "nah doesn't count. Do it 1 more time");
-    assert.equal(prankGate(db, s, "workout", at(50))?.text, "yea fuck you cunt");
+  for (const memberId of ids) {
+    const body = new FormData();
+    body.set("memberId", String(memberId));
+    body.set("day", "2026-12-05");
+    const log = await gymRoutes.request("/log", { method: "POST", headers, body });
+    assert.equal(log.status, 200);
+    assert.equal((await log.json()).counted, true);
+    const lift = await gymRoutes.request("/api/lift", {
+      method: "POST", headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ memberId, exercise: "Squat", weight: 80, reps: 5 }),
+    });
+    assert.equal(lift.status, 200);
+    assert.equal((await lift.json()).firstTime, true);
+  }
+  assert.deepEqual(standings(db, DEC5).map((r) => r.rank), [1, 1, 1, 1]);
+
+  const page = await gymRoutes.request("/", { headers });
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  for (const name of names) assert.ok(html.includes(name));
+  assert.equal(page.headers.get("set-cookie"), null);
+  assert.doesNotMatch(html, /password|gym_session|🤡|PRANKED|FLAGGED|id="prank"/);
+  const other = await gymRoutes.request("/", { headers: { "cf-connecting-ip": "203.0.113.11" } });
+  assert.equal(await other.text(), html);
+
+  // Serve a fixture without touching the real photo directory.
+  const file = "0123456789abcdef01234567.jpg";
+  const fixture = path.join(PHOTO_DIR, file);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const exists = t.mock.method(fs, "existsSync", (name: fs.PathLike) => name === fixture);
+  const read = t.mock.method(fs, "readFileSync", (name: fs.PathLike) => {
+    assert.equal(name, fixture);
+    return jpeg;
   });
-  it("needs a photo and a note from them, but not once the third try is through, and not from anyone else", () => {
-    const db = fresh();
-    const s = member(db, "Nav");
-    const other = member(db, "Rijul");
-    assert.match(prankNeeds(db, s, "legs", false, at(0)) ?? "", /photo and write what you did/);
-    assert.match(prankNeeds(db, s, "", true, at(0)) ?? "", /photo and write/);
-    assert.match(prankNeeds(db, s, "   ", true, at(0)) ?? "", /photo and write/);
-    assert.equal(prankNeeds(db, s, "legs", true, at(0)), null);
-    assert.equal(prankNeeds(db, other, "", false, at(0)), null);
-    for (const m of [0, 1, 2]) prankGate(db, s, "workout", at(m));
-    assert.equal(prankNeeds(db, s, "", true, at(3)), null, "the photos that follow the third try go through");
-  });
-  it("remembers an address that tried to log as one of them, and nobody else's", () => {
-    const db = fresh();
-    const s = member(db, "Saju");
-    const other = member(db, "Rijul");
-    assert.equal(isFlagged(db, "203.0.113.9"), false);
-    flagVisitor(db, "203.0.113.9", other, at(0));
-    assert.equal(isFlagged(db, "203.0.113.9"), false, "logging as someone else does nothing");
-    flagVisitor(db, "203.0.113.9", s, at(0));
-    flagVisitor(db, "203.0.113.9", s, at(1));
-    assert.equal(isFlagged(db, "203.0.113.9"), true);
-    assert.equal(isFlagged(db, "203.0.113.10"), false);
-    assert.equal(db.prepare(`SELECT count(*) AS n FROM gym_flagged`).get()?.valueOf() !== undefined, true);
-  });
-  it("tells the page when the visitor is marked, and has the new layout", () => {
-    const db = fresh();
-    member(db, "Saju");
-    const plain = gymPage(db, DEC5, "/g");
-    const marked = gymPage(db, DEC5, "/g", true);
-    assert.ok(plain.includes("var FLAGGED = false;") && marked.includes("var FLAGGED = true;"));
-    assert.ok(!marked.includes("jerk your phone") && !marked.includes("devicemotion"), "the shake pop-up is gone");
-    assert.match(marked, /Gym Challenge 🏋️/);
-    assert.doesNotMatch(marked, /id="log" class="tab"|href="#log"/, "no Log tab");
-    assert.match(marked, /id="logm"/);
-    assert.doesNotMatch(marked, /href="#log"/, "there is no separate Log tab any more");
-  });
-  it("clears what was typed when one of them is chosen from the dropdown", () => {
-    const html = gymPage(fresh(), DEC5, "/g");
-    assert.match(html, /if \(PRANKED\.indexOf\(Number\(s\.value\)\) >= 0\) clearForms\(\);/);
-  });
+  const photo = await gymRoutes.request("/photo/" + file);
+  exists.mock.restore();
+  read.mock.restore();
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(Buffer.from(await photo.arrayBuffer()), jpeg);
 });
