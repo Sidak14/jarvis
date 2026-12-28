@@ -155,11 +155,16 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     }
     // Streaming: every note about what it is doing ("Looking at your route first.") is spoken the moment it arrives, so the line is never silent while it works.
     const enc = new TextEncoder();
+    // Vapi hangs up on an answer when he talks over it. Nothing more can be sent then, but the assistant must carry on unharmed.
+    let gone = false;
     return new Response(
       new ReadableStream({
+        cancel() {
+          gone = true;
+        },
         async start(controller) {
           const raw = (text: string) => {
-            if (text) controller.enqueue(enc.encode(sse(text)));
+            if (text && !gone) controller.enqueue(enc.encode(sse(text)));
           };
           // Every piece goes through the expander, which holds back a word that may be cut off and lets it out with the next piece.
           const send = (text: string) => raw(spokenName(expander.push(text)));
@@ -179,6 +184,7 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
           }
           raw(spokenName(expander.flush()));
           logToolCall(deps.db, id, "assistant", "ok", performance.now() - started, undefined, now());
+          if (gone) return;
           controller.enqueue(enc.encode(sseEnd()));
           controller.close();
         },

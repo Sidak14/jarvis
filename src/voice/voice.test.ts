@@ -133,6 +133,37 @@ describe("voice routes", () => {
     assert.equal(row.summary, "You called Jarvis: used ping; ended: customer-ended-call.");
   });
 
+  it("talking over an answer does not break the assistant", async () => {
+    let failure: unknown = null;
+    let finished: () => void = () => {};
+    const ended = new Promise<void>((r) => (finished = r));
+    let go: () => void = () => {};
+    const cut = new Promise<void>((r) => (go = r));
+    const app = make({
+      assistant: {
+        async reply(_key, _channel, _text, _progress, _extra, onText) {
+          try {
+            onText?.("Once upon a time ");
+            await cut;
+            onText?.("there was a fox. ");
+          } catch (err) {
+            failure = err;
+          } finally {
+            setImmediate(finished);
+          }
+          return "Once upon a time there was a fox.";
+        },
+      },
+    });
+    const res = await post(app, "/llm/chat/completions", { stream: true, call: { id: "call-1", type: "inboundPhoneCall", customer: { number: OWNER } }, messages: [{ role: "user", content: "tell me a story" }] });
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    go();
+    await ended;
+    assert.equal(failure, null);
+  });
+
   it("when voice is switched off it refuses politely", async () => {
     const app = make({ enabled: false });
     const t = (await (await post(app, "/tools", toolMsg("ping"))).json()) as { results: { error: string }[] };
