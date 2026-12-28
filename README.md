@@ -415,7 +415,7 @@ It is linked from the main page's nav ("Dashboard"). `/fridge` redirects to it.
   `src/fridge/lights.ts` (that list is the whole permission, and `NEVER_SWITCH` is refused even if added by mistake).
 - **Garage:** the status is `sensor.garage_door_status` and the button calls `cover.open_cover` / `cover.close_cover` on
   `cover.garage_door` (Home Assistant only lets Open through when closed and Close when open). The button asks "Tap again" first.
-- **Where people are:** `GET /dashboard/api/state` (`people`) reads `person_location` (see Location): you, Mom and Sukhleen. When you arrive home the garage opens if it is closed (not for the others); a minute after anyone leaves, a garage opened in the last 3 minutes is closed. Telegram only reports your own arrivals and departures.
+- **Where people are:** `GET /dashboard/api/state` (`people`) reads `person_location` (see Location): you, Mom and Sukhleen. When you arrive home the garage opens if it is closed (not for the others); a minute after anyone leaves, a garage opened in the last 3 minutes is closed. Telegram only covers you: when a garage is closed after you leave, and problems (the garage or driveway lights didn't work). The garage opening when you arrive is not reported.
 - **Busy times:** `GET /dashboard/api/week`, cached 5 minutes; needs the calendar login (`/calendar/login`).
 - **Reaching it:** `http://127.0.0.1:8080/dashboard` on this Mac, or `https://<PUBLIC_HOST>/dashboard`. The server only listens on
   this Mac (`HOST` in `config.ts`).
@@ -489,7 +489,7 @@ phone <-> Twilio number <-> Vapi (speech-to-text, LLM, text-to-speech)
   message at 80% and at 100%; at 100% no outbound calls and the tools answer "the monthly voice limit has been reached". Calls are
   capped at 5 minutes with a 30 second silence timeout. The cost is also added to `api_usage` under provider `vapi` (separate from
   the AI spend cap).
-- **After every call** Telegram gets a one-line summary, and the Calls page (`/calls`) and the Overview "Voice" card show spend
+- **After every call** the Calls page (`/calls`) and the Overview "Voice" card show spend
   against the limit, calls, tool use and failures.
 
 **Environment (`.env`, never in git):** `VAPI_API_KEY`, `VAPI_PHONE_NUMBER_ID`, `VAPI_WEBHOOK_SECRET` (32+ characters, Vapi sends

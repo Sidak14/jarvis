@@ -125,6 +125,7 @@ describe("voice routes", () => {
     const app = make();
     await post(app, "/tools", toolMsg("ping"));
     await post(app, "/events", { message: { type: "end-of-call-report", endedReason: "customer-ended-call", cost: 0.1234, startedAt: "2026-11-17T03:30:00Z", endedAt: "2026-11-17T03:31:12Z", call: { id: "call-1", type: "inboundPhoneCall" } } });
+    assert.deepEqual(alerts, [], "no message after a call");
     const row = getCall(db, "call-1")!;
     assert.equal(row.duration_s, 72);
     assert.equal(row.cost_usd, 0.1234);

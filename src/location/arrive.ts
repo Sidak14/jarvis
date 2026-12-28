@@ -34,11 +34,10 @@ export async function driveLightsOnArrival(ha: HaClient): Promise<LightsResult> 
   }
 }
 
-/** The Telegram message for arriving home, or null when there is nothing to say. `who` is "You're" or "Mum is". */
+/** The Telegram message for arriving home: only when something went wrong (the garage opening as it should is not news). `who` is "You're" or "Mum is". */
 export function arrivalMessage(who: string, garage: ArriveResult | null, lights: LightsResult | null): string | null {
   const base =
-    garage === "opened" ? `🏠 ${who} home: opening the garage.`
-    : garage === "failed" ? `🏠 ${who} home, but I couldn't open the garage.`
+    garage === "failed" ? `🏠 ${who} home, but I couldn't open the garage.`
     : garage === "unreadable" ? `🏠 ${who} home, but the garage door is unreadable so I left it.`
     : null;
   const note = lights === "offline" ? "The driveway lights are offline, so I left them." : lights === "failed" ? "I couldn't check the driveway lights." : null;

@@ -61,7 +61,6 @@ const isAuthorized = (header: string | undefined, secret: string | undefined): b
   return timingSafeEqual(sha(supplied), sha(secret)); // hashing first makes the lengths equal
 };
 
-const money = (n: number | null) => (n === null ? "" : `, $${n.toFixed(2)}`);
 
 /** One spoken answer in OpenAI chat-completions form: a stream of server-sent events (what Vapi asks for), or plain JSON. */
 /** The voice says "Gurveer" badly; spelled like this it comes out right. */
@@ -204,8 +203,7 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
       const row = finishCall(deps.db, call.id, parseEndReport(message), now());
       if (row) {
         if (row.cost_usd !== null) recordUsage(deps.db, row.cost_usd, now());
-        const mins = row.duration_s === null ? "" : ` (${row.duration_s}s${money(row.cost_usd)})`;
-        deps.notify(`📞 ${row.summary ?? "Call ended."}${mins}`, { canWait: true });
+        // No message about the call itself: its summary is on the Calls page.
         const warning = budgetAlert(deps.db, now(), cap());
         if (warning) deps.notify(warning);
         deps.onCallEnded?.(row);

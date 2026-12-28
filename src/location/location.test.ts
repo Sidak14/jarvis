@@ -111,13 +111,13 @@ describe("arriving home turns the driveway lights on (Home Assistant decides if 
     assert.equal(settings.bool("location.lights_on_arrive.mom"), false);
     assert.equal(settings.bool("location.lights_on_arrive.sukhleen"), false);
   });
-  it("the Telegram message says when the driveway lights are offline, and stays quiet otherwise", () => {
-    assert.equal(arrivalMessage("You're", "opened", "on"), "🏠 You're home: opening the garage.");
-    assert.equal(arrivalMessage("You're", "opened", "offline"), "🏠 You're home: opening the garage. The driveway lights are offline, so I left them.");
+  it("the Telegram message is only for problems: nothing when the garage simply opened", () => {
+    assert.equal(arrivalMessage("You're", "opened", "on"), null);
+    assert.equal(arrivalMessage("You're", "opened", "offline"), "🏠 You're home. The driveway lights are offline, so I left them.");
     assert.equal(arrivalMessage("You're", "failed", "offline"), "🏠 You're home, but I couldn't open the garage. The driveway lights are offline, so I left them.");
     assert.equal(arrivalMessage("You're", "already open", "offline"), "🏠 You're home. The driveway lights are offline, so I left them.");
     assert.equal(arrivalMessage("You're", null, "offline"), "🏠 You're home. The driveway lights are offline, so I left them.");
-    assert.equal(arrivalMessage("You're", "opened", "failed"), "🏠 You're home: opening the garage. I couldn't check the driveway lights.");
+    assert.equal(arrivalMessage("You're", "opened", "failed"), "🏠 You're home. I couldn't check the driveway lights.");
     assert.equal(arrivalMessage("You're", "already open", "on"), null);
     assert.equal(arrivalMessage("You're", "already open", "daytime"), null);
     assert.equal(arrivalMessage("You're", null, null), null);
