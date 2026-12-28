@@ -398,7 +398,8 @@ describe("home screen routes", () => {
     assert.doesNotMatch(html, /Enter code|Next 7 days/);
     assert.match(html, /id="garage-btn"/);
     assert.match(html, /id="light-count"/);
-    assert.match(html, /id="forecast"/);
+    assert.match(html, /Tallawong seven-day forecast/);
+    assert.match(html, /data-place="Tallawong" data-lat="-33.69" data-lon="150.9" data-zone="Australia\/Sydney"/);
     assert.match(html, /id="moon-rise"/);
     assert.match(html, /id="moon-set"/);
     // "Garage" is also the garage door card's title, so it is the one name that may appear.

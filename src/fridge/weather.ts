@@ -1,10 +1,12 @@
 import { z } from "zod";
 
-// Use public city coordinates, never a resident's address, phone or browser location.
+// Use public suburb coordinates, never a resident's address, phone or browser location.
 // https://open-meteo.com/en/docs — weather_code is the WMO condition, not a rain probability.
+export const HOME_LOCATION = { name: "Tallawong", lat: -33.69, lon: 150.90, zone: "Australia/Sydney" } as const;
+
 const variables = "weather_code,temperature_2m,cloud_cover,precipitation,uv_index";
 const url = "https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({
-  latitude: "-33.87", longitude: "151.21", timezone: "Australia/Sydney",
+  latitude: String(HOME_LOCATION.lat), longitude: String(HOME_LOCATION.lon), timezone: HOME_LOCATION.zone,
   current: variables, hourly: variables, forecast_days: "7",
   daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
 });
@@ -59,7 +61,7 @@ async function requestWeather() {
 }
 
 export type Forecast = ReturnType<typeof parseWeather> & { stale: boolean };
-const sydney = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" });
+const sydney = new Intl.DateTimeFormat("en-CA", { timeZone: HOME_LOCATION.zone, year: "numeric", month: "2-digit", day: "2-digit" });
 
 // One shared request across the tabs and devices. Never present yesterday as today.
 export function weatherFeed(load = requestWeather, now = Date.now) {

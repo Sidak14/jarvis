@@ -15,7 +15,7 @@ const sample = {
   },
 };
 
-describe("Sydney forecast", () => {
+describe("Tallawong forecast", () => {
   it("keeps current storms, hourly preview and daily extremes distinct", () => {
     const data = parseWeather(sample);
     assert.deepEqual(data.current, { code: 95, temp: 24.1, cloud: 99, rain: 4, uv: 1 });

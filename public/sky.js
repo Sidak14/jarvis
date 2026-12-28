@@ -16,7 +16,10 @@
   function estimate() {
     var zone = "";
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
-    if (!zone || zone === "Australia/Sydney") return { lat: -33.87, lon: 151.21, name: "Sydney · estimate" };
+    var sky = id("sky");
+    if (!zone || zone === sky.getAttribute("data-zone")) {
+      return { lat: Number(sky.getAttribute("data-lat")), lon: Number(sky.getAttribute("data-lon")), name: sky.getAttribute("data-place") + " · estimate" };
+    }
     // A time zone gives only an approximate longitude. Use an equatorial day until location is available.
     return { lat: 0, lon: -new Date().getTimezoneOffset() / 4, name: "Time zone · estimate" };
   }

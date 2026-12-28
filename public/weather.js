@@ -1,4 +1,4 @@
-/* Same-origin Sydney forecast. The sky runs independently if the forecast is unavailable. */
+/* Same-origin home forecast. The sky runs independently if the forecast is unavailable. */
 (function () {
   "use strict";
   var strip = document.getElementById("forecast");
@@ -45,7 +45,7 @@
         var current = data.current;
         var label = condition(current.code);
         if (current.code <= 1 && current.uv > 0) label = current.code ? "Mostly sunny" : "Sunny";
-        summary.textContent = "Sydney · " + degrees(current.temp) + "C · " + label + (data.stale ? " · Last update " + data.time.slice(11) : "");
+        summary.textContent = document.getElementById("sky").getAttribute("data-place") + " · " + degrees(current.temp) + "C · " + label + (data.stale ? " · Last update " + data.time.slice(11) : "");
         strip.innerHTML = "";
         data.days.forEach(function (day, i) {
           var title = i ? weekdays[new Date(day.date + "T12:00:00").getDay()] : "Today";

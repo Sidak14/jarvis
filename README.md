@@ -381,16 +381,16 @@ thumbnails and `timeline.json` (not the full-size photos: `npm run timeline:buil
 ## Home screen (Samsung Family Hub): `/dashboard`
 
 The kitchen dashboard fits the fridge (1080×1920 portrait), the 800×480 hub and phones.
-Home shows family locations, the garage door, light shortcuts and a seven-day Sydney forecast.
+Home shows family locations, the garage door, light shortcuts and a seven-day Tallawong forecast.
 The dashboard fetches [Open-Meteo](https://open-meteo.com/en/docs) through `/dashboard/api/weather` using public
-Sydney coordinates. The server shares a 15-minute cache across screens. On failure, readings up to two hours old
+Tallawong suburb coordinates. The server shares a 15-minute cache across screens. On failure, readings up to two hours old
 are marked with the last update time and expire at Sydney midnight. Each day shows the high, low and maximum
 hourly precipitation probability. Auto draws current conditions and uses the UV index for glare. The preview
 slider uses hourly forecasts. Moonrise, moonset and phase are calculated locally, with a dash for days without
 a crossing. The moon is hidden below the horizon and at new moon.
 
 The lighting button opens a preview of today's
-sky and five fixed scenes. Auto estimates the sun and moon locally using Sydney for the Sydney time zone and an
+sky and five fixed scenes. Auto estimates the sun and moon locally using Tallawong for the Sydney time zone and an
 approximate 12-hour day elsewhere. On secure connections, you can opt into device location. The browser stores
 the selected mode and coordinates rounded to 0.1° locally. Reset clears the saved location.
 It is linked from the main page's nav ("Dashboard"). `/fridge` redirects to it.

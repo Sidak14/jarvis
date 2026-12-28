@@ -1,10 +1,11 @@
 import { h, raw, type Html } from "../ui/html";
+import { HOME_LOCATION } from "./weather";
 import { AC_MODES } from "./ac";
 
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "23";
+export const HOME_ASSET_VERSION = "24";
 
 type Tab = "home" | "lights" | "tv" | "ac" | "vacuum" | "print" | "cameras";
 // Each tab's icon is a path in a 24x24 box, drawn as a line.
@@ -36,7 +37,7 @@ function frame(opts: { tab: Tab; title: string; script: string; body: Html }): s
 <script src="/dashboard/assets/weather.js?v=${HOME_ASSET_VERSION}" defer></script>
 <script src="/dashboard/assets/${opts.script}?v=${HOME_ASSET_VERSION}" defer></script>
 </head><body class="home tab-${raw(opts.tab)}">
-<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="sky" aria-hidden="true" data-place="${HOME_LOCATION.name}" data-lat="${HOME_LOCATION.lat}" data-lon="${HOME_LOCATION.lon}" data-zone="${HOME_LOCATION.zone}"></canvas>
 <div class="screen">
   <header class="hero">
     <div>
@@ -65,7 +66,7 @@ function frame(opts: { tab: Tab; title: string; script: string; body: Html }): s
     <div class="scenes" role="group" aria-label="Display scene">
       ${["Auto","Dawn","Day","Sunset","Dusk","Night"].map((scene,i) => h`<button data-scene="${scene}"><span aria-hidden="true">${["◷","⛅︎","☀︎","☼","☁︎","☾"][i]}</span>${scene}</button>`)}
     </div>
-    <p>Auto follows the sun, moon and Sydney weather. Choose a scene to keep it fixed.</p>
+    <p>Auto follows the sun, moon and ${HOME_LOCATION.name} weather. Choose a scene to keep it fixed.</p>
     <p>Forecast from <a class="provider" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (<a class="provider" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), rounded for display. Rain shows the day's highest hourly chance of precipitation.</p>
   </section>
 </div>
@@ -86,7 +87,7 @@ export function homePage(): string {
         <a id="weather-credit" class="provider" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" hidden>Open-Meteo</a>
       </div>
     </div>
-    <section id="forecast" aria-label="Sydney seven-day forecast" hidden></section>
+    <section id="forecast" aria-label="${HOME_LOCATION.name} seven-day forecast" hidden></section>
     <div class="house">
       <section class="people" id="people" aria-label="Who is where"></section>
       <section class="card garage" aria-label="Garage door">
