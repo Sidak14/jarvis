@@ -372,10 +372,24 @@ describe("home screen routes", () => {
   it("refuses a stranger on every route, and serves the page to someone allowed", async () => {
     const { app, switched } = make();
     const stranger = { host: HOST, "cf-connecting-ip": "198.51.100.1" };
-    for (const path of ["/", "/api/state", "/api/week", "/assets/fridge.js"]) assert.equal((await app.request(path, { headers: stranger })).status, 403, path);
+    for (const path of ["/", "/api/state", "/api/week", "/api/weather", "/assets/fridge.js"]) assert.equal((await app.request(path, { headers: stranger })).status, 403, path);
     assert.equal((await app.request("/api/lights/chandelier", { method: "POST", headers: { ...stranger, "x-fridge": "1" }, body: JSON.stringify({ on: true }) })).status, 403);
     assert.deepEqual(switched, []);
     assert.equal((await app.request("/", { headers: IN })).status, 200);
+  });
+
+  it("returns the shared forecast or a safe offline response without affecting household controls", async () => {
+    const data = {
+      current: { code: 95, temp: 26, rain: 2, cloud: 90, uv: 3 }, time: "2026-12-28T12:00",
+      hours: {}, days: [{ date: "2026-12-28", code: 95, high: 30, low: 18, chance: 75 }], stale: false,
+    };
+    const online = make({ weather: async () => data }).app;
+    assert.deepEqual(await (await online.request("/api/weather", { headers: IN })).json(), data);
+    const offline = make({ weather: async () => { throw new Error("internal details"); } }).app;
+    const res = await offline.request("/api/weather", { headers: IN });
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: "Forecast unavailable" });
+    assert.equal((await offline.request("/api/state", { headers: IN })).status, 200);
   });
 
   it("the page is an empty frame: no code, no light names, never cached or framed", async () => {
@@ -384,6 +398,9 @@ describe("home screen routes", () => {
     assert.doesNotMatch(html, /Enter code|Next 7 days/);
     assert.match(html, /id="garage-btn"/);
     assert.match(html, /id="light-count"/);
+    assert.match(html, /id="forecast"/);
+    assert.match(html, /id="moon-rise"/);
+    assert.match(html, /id="moon-set"/);
     // "Garage" is also the garage door card's title, so it is the one name that may appear.
     for (const l of LIGHTS.filter((l) => l.name !== "Garage")) assert.ok(!html.includes(l.name), `${l.name} is in the page`);
     assert.equal(res.headers.get("cache-control"), "no-store");
@@ -393,7 +410,7 @@ describe("home screen routes", () => {
 
   it("serves its own css and js, and nothing else from /public", async () => {
     const { app } = make();
-    for (const f of ["fridge.css", "home.js", "home-common.js", "sky.js"]) assert.equal((await app.request(`/assets/${f}`, { headers: IN })).status, 200, f);
+    for (const f of ["fridge.css", "home.js", "home-common.js", "sky.js", "moon.js", "weather-art.js", "weather.js"]) assert.equal((await app.request(`/assets/${f}`, { headers: IN })).status, 200, f);
     assert.equal((await app.request("/assets/dashboard.css", { headers: IN })).status, 404);
     assert.equal((await app.request("/assets/../package.json", { headers: IN })).status, 404);
   });

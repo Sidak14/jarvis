@@ -47,20 +47,6 @@
     var half = Math.acos(Math.max(-1, Math.min(1, angle))) * 4 / rad;
     return { rise: noon - half, set: noon + half, polar: Math.abs(angle) >= 1 };
   }
-  // Leading terms of the lunar orbit from https://www.aa.quae.nl/en/reken/hemelpositie.html
-  function moon(date) {
-    var d = (date.getTime() - Date.UTC(2000, 0, 1, 12)) / 86400000;
-    var lon = rad * (218.316 + 13.176396*d + 6.289*sin(rad*(134.963 + 13.064993*d)));
-    var lat = rad * 5.128*sin(rad*(93.272 + 13.22935*d)), tilt = 23.44*rad;
-    var ra = Math.atan2(sin(lon)*cos(tilt) - Math.tan(lat)*sin(tilt), cos(lon));
-    var dec = Math.asin(sin(lat)*cos(tilt) + cos(lat)*sin(tilt)*sin(lon));
-    var hour = rad*(280.46 + 360.985647*d + place.lon) - ra, phi = place.lat*rad;
-    var altitude = sin(phi)*sin(dec) + cos(phi)*cos(dec)*cos(hour);
-    var phase = lon - rad*(280.46 + 0.9856474*d + 1.915*sin(rad*(357.528 + 0.9856003*d)));
-    var names = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
-    var name = names[(Math.round(phase / (45*rad)) % 8 + 8) % 8];
-    return { phase: phase, altitude: altitude, eastWest: sin(hour), label: name + " · " + Math.round(50*(1-cos(phase))) + "% lit · " + (altitude > 0 ? "Above" : "Below") + " horizon" };
-  }
   function mix(a, b, f) { return a + (b - a) * f; }
   function skyAt(t, solar, selected) {
     var rise = solar.rise, set = solar.set, span = set - rise;
@@ -85,7 +71,7 @@
     return { name: f < 0.5 ? a : b, palette: palette, progress: (t-rise)/(span || 1), night: mix(a === "Night" ? 1 : 0, b === "Night" ? 1 : 0, f) };
   }
 
-  function paint(canvas, sky, lunar) {
+  function paint(canvas, sky, lunar, weather) {
     var w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     var scale = Math.min(window.devicePixelRatio || 1, 2, 1920 / Math.max(w, h));
@@ -121,13 +107,14 @@
       ctx.globalAlpha = 1;
       disc(x,y,r,c[2]);
     }
-    if (lunar.altitude > 0 && sky.night > 0) {
+    var sunX = x, sunY = y;
+    if (lunar.visible) {
       x = w*(0.5+0.42*lunar.eastWest);
       y = h*(0.42-0.30*lunar.altitude);
       ctx.globalAlpha = sky.night*0.24;
       halo(x,y,r*4,"rgb(194,223,255)");
-      ctx.globalAlpha = sky.night;
-      disc(x,y,r,"#263853");
+      ctx.globalAlpha = 0.45 + 0.55 * sky.night;
+      if (sky.night > 0.9) disc(x,y,r,"#263853");
       ctx.fillStyle = "#e2efff";
       var side = (sin(lunar.phase) > 0 ? 1 : -1) * (place.lat < 0 ? -1 : 1);
       ctx.beginPath();
@@ -138,6 +125,7 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    if (weather) WeatherArt.draw(ctx, w, h, weather, sky, sunX, sunY, r);
     function pine(px,py,height) {
       ctx.moveTo(px,py-height);
       for (var side = -1; side <= 1; side += 2) {
@@ -181,6 +169,10 @@
     var m = (Math.round(minutes) + 1440) % 1440;
     return (Math.floor(m/60)%12 || 12) + ":" + ("0" + m%60).slice(-2) + (m < 720 ? " AM" : " PM");
   }
+  var events, eventDay, eventPlace, forecast;
+  function eventTime(event) {
+    return event ? time(event.getHours()*60 + event.getMinutes() + event.getSeconds()/60) : "—";
+  }
   function render(previewOnly) {
     var now = new Date(), solar = sun(now), minutes = now.getHours()*60 + now.getMinutes();
     var current = skyAt(minutes, solar, mode);
@@ -188,11 +180,18 @@
       document.body.setAttribute("data-sky", current.name);
       id("scene-name").textContent = current.name;
       id("lighting").setAttribute("aria-label", "Display lighting: " + (mode === "Auto" ? "Auto, " : "") + current.name);
-      paint(id("sky"), current, moon(now));
+      paint(id("sky"), current, MoonSky.position(now, place), mode === "Auto" && forecast && forecast.current);
     }
     if (dialog.hidden) return;
     var t = preview === null ? minutes : preview;
-    var lunar = moon(new Date(now.getFullYear(),now.getMonth(),now.getDate(),0,t));
+    if (eventDay !== now.toDateString() || eventPlace !== place) {
+      events = MoonSky.events(now, place);
+      eventPlace = place;
+      eventDay = now.toDateString();
+    }
+    id("moon-rise").textContent = "Moonrise " + eventTime(events.rise);
+    id("moon-set").textContent = "Moonset " + eventTime(events.set);
+    var lunar = MoonSky.position(new Date(now.getFullYear(),now.getMonth(),now.getDate(),0,t), place);
     range.value = String(t);
     range.setAttribute("aria-valuetext", time(t));
     id("sky-time").textContent = (preview === null ? "Now" : "Preview") + " · " + time(t);
@@ -205,7 +204,8 @@
     id("sky-change").textContent = located ? "Reset" : "Change";
     id("sky-change").setAttribute("aria-label", located ? "Reset to estimated location" : "Use device location");
     for (var i = 0; i < scenes.length; i++) scenes[i].setAttribute("aria-pressed", String(mode === scenes[i].getAttribute("data-scene")));
-    paint(id("sky-preview"), preview === null ? current : skyAt(t, solar, "Auto"), lunar);
+    var weather = forecast && (preview === null ? mode === "Auto" && forecast.current : forecast.hours[("0" + Math.floor(t/60)).slice(-2)]);
+    paint(id("sky-preview"), preview === null ? current : skyAt(t, solar, "Auto"), lunar, weather);
   }
   function close() {
     dialog.hidden = true;
@@ -266,6 +266,10 @@
       render();
     }, unavailable, { timeout: 10000 });
   });
+  window.setSkyWeather = function (data) {
+    forecast = data;
+    render();
+  };
   window.addEventListener("resize", function () { render(); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) render(); });
   render();

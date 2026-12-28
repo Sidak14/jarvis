@@ -4,7 +4,7 @@ import { AC_MODES } from "./ac";
 // The HTML files of the home screen. Each page is an empty frame that its script fills from /dashboard/api/...
 // Samsung Family Hub browsers are old: plain HTML and CSS, no framework, nothing fancy (see public/*.js).
 
-export const HOME_ASSET_VERSION = "22";
+export const HOME_ASSET_VERSION = "23";
 
 type Tab = "home" | "lights" | "tv" | "ac" | "vacuum" | "print" | "cameras";
 // Each tab's icon is a path in a 24x24 box, drawn as a line.
@@ -29,8 +29,11 @@ function frame(opts: { tab: Tab; title: string; script: string; body: Html }): s
 <meta name="robots" content="noindex">
 <title>${opts.title} · Jarvis</title>
 <link rel="stylesheet" href="/dashboard/assets/fridge.css?v=${HOME_ASSET_VERSION}">
+<script src="/dashboard/assets/moon.js?v=${HOME_ASSET_VERSION}" defer></script>
+<script src="/dashboard/assets/weather-art.js?v=${HOME_ASSET_VERSION}" defer></script>
 <script src="/dashboard/assets/sky.js?v=${HOME_ASSET_VERSION}" defer></script>
 <script src="/dashboard/assets/home-common.js?v=${HOME_ASSET_VERSION}" defer></script>
+<script src="/dashboard/assets/weather.js?v=${HOME_ASSET_VERSION}" defer></script>
 <script src="/dashboard/assets/${opts.script}?v=${HOME_ASSET_VERSION}" defer></script>
 </head><body class="home tab-${raw(opts.tab)}">
 <canvas id="sky" aria-hidden="true"></canvas>
@@ -56,12 +59,14 @@ function frame(opts: { tab: Tab; title: string; script: string; body: Html }): s
     <div class="row"><strong id="sky-time"></strong>Today's sky</div>
     <input id="sky-range" aria-label="Preview today's sky" type="range" min="0" max="1439">
     <div class="row"><span id="sky-rise"></span><span id="sky-set"></span></div>
+    <div class="row lunar"><span id="moon-rise"></span><span id="moon-set"></span></div>
     <p id="sky-moon"></p>
     <div class="row"><span id="sky-location"></span><button id="sky-change" aria-label="Use device location">Change</button></div>
     <div class="scenes" role="group" aria-label="Display scene">
       ${["Auto","Dawn","Day","Sunset","Dusk","Night"].map((scene,i) => h`<button data-scene="${scene}"><span aria-hidden="true">${["◷","⛅︎","☀︎","☼","☁︎","☾"][i]}</span>${scene}</button>`)}
     </div>
-    <p>Auto follows the sun and moon. Choose a scene to keep it fixed.</p>
+    <p>Auto follows the sun, moon and Sydney weather. Choose a scene to keep it fixed.</p>
+    <p>Forecast from <a class="provider" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (<a class="provider" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), rounded for display. Rain shows the day's highest hourly chance of precipitation.</p>
   </section>
 </div>
 </body></html>`.value;
@@ -74,7 +79,14 @@ export function homePage(): string {
     script: "home.js",
     body: h`
   <div class="overview">
-    <h1 id="greet"></h1>
+    <div class="welcome">
+      <h1 id="greet"></h1>
+      <div class="weather-now">
+        <span id="conditions" role="status"></span>
+        <a id="weather-credit" class="provider" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" hidden>Open-Meteo</a>
+      </div>
+    </div>
+    <section id="forecast" aria-label="Sydney seven-day forecast" hidden></section>
     <div class="house">
       <section class="people" id="people" aria-label="Who is where"></section>
       <section class="card garage" aria-label="Garage door">

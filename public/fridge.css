@@ -234,7 +234,7 @@ body[data-ac="off"] .ac-big { color: #c4cbd6; }
 }
 
 @media (orientation:portrait) and (min-width:561px) {
-  .overview { margin-top:14vh; margin-bottom:0 }
+  .overview { margin-top:10vh; margin-bottom:0 }
 }
 @media (orientation:landscape) {
   .hero { height:16vh }
@@ -305,4 +305,62 @@ body[data-ac="off"] .ac-big { color: #c4cbd6; }
   .cam-head h1,.page-title { font-size:23px }
   #cam-count { margin-left:6px; padding:6px }
   #cam-fit { padding:4px; font-size:12px }
+}
+
+/* The forecast is separate from the device polling, so Home still works offline. */
+.lunar { margin-top:9px }
+.provider { text-decoration:underline }
+.weather-now { text-align:right; text-shadow:0 1px 4px #102238 }
+#weather-credit { margin-left:6px; font-size:12px; color:#d3e2f4 }
+.welcome,.forecast-label,.forecast-rain { display:flex; align-items:center }
+.welcome { justify-content:space-between; margin-bottom:14px }
+.welcome h1 { margin:0 }
+#conditions { color:#dfedfc; font-size:16px; text-align:right; font-weight:600 }
+#forecast { display:flex; margin:0 0 13px; border-radius:24px; background:rgba(137,191,243,.115); overflow:auto }
+.forecast-day { flex:1; padding:14px 0; text-align:center; border-left:1px solid rgba(255,255,255,.08) }
+.forecast-day:first-child { border:0; background:rgba(171,211,255,.14) }
+.forecast-label,.forecast-rain { justify-content:center; font-size:14px }
+.forecast-label svg { width:22px; height:22px; margin-left:6px }
+.forecast-temp { font-size:21px; font-weight:bold; margin:6px 0 4px }
+.forecast-temp span { font-weight:normal; color:#cbd9ed; margin-left:7px }
+.forecast-rain { color:#ace0ff; font-weight:600 }
+.forecast-rain svg { width:11px; height:14px; margin-right:5px }
+@media (min-width:1000px) and (min-height:900px) {
+  .forecast-day { padding:21px 0 }
+  .forecast-label,.forecast-rain { font-size:18px }
+  .forecast-label svg { width:30px; height:30px }
+  .forecast-temp { font-size:28px }
+  #conditions { font-size:22px }
+}
+@media (max-width:640px) {
+  .welcome { flex-direction:column; align-items:flex-start; margin-bottom:9px }
+  .weather-now { margin-top:4px; text-align:left }
+  #conditions { font-size:14px }
+  .forecast-day { min-width:45px; padding:9px 0 }
+  .forecast-label { flex-direction:column; font-size:12px }
+  .forecast-label svg { margin:4px 0 0 }
+  .forecast-temp { font-size:16px; margin:2px 0 4px }
+  .forecast-temp span { display:block; margin:0 }
+  .forecast-rain { font-size:11px }
+  .forecast-rain svg { width:8px; height:10px; margin-right:2px }
+  #forecast { border-radius:14px; margin-bottom:9px }
+}
+@media (max-height:650px) and (orientation:landscape) {
+  .welcome { margin-bottom:6px }
+  .welcome h1 { font-size:24px; margin:0 }
+  #conditions { font-size:14px }
+  #forecast { border-radius:16px; margin-bottom:8px }
+  .forecast-day { padding:6px 0 }
+  .forecast-label,.forecast-rain { font-size:13px }
+  .forecast-temp { font-size:18px; margin:2px 0 }
+  .forecast-label svg { width:18px; height:18px }
+  .tab-home .person { padding:6px 2px }
+  .tab-home .garage { padding:7px 12px }
+  .garage-row { margin-top:4px }
+  .tab-home .lights { display:flex; align-items:center; padding:6px; margin-top:8px }
+  .tab-home .light-head { flex:none; width:104px; margin:0 6px 0 0; flex-wrap:wrap; justify-content:center }
+  .light-head a { padding:7px 0; margin:0; font-size:13px }
+  .light-head button { margin:2px }
+  .tab-home .lights-grid { flex:1; min-width:0 }
+  .tab-home .light { min-height:79px; font-size:11px }
 }

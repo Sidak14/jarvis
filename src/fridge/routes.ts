@@ -25,6 +25,7 @@ import { describeOutcome, problemText } from "../print/telegram";
 import { acPage, camerasPage, homePage, lightsPage, printPage, tvPage, vacuumPage } from "./page";
 import { isDriveCommand, isVacuumAction, isVacuumSetting, vacuumById, vacuumClient, VacuumError, type VacuumClient } from "./vacuum";
 import { isTvKey } from "./tv";
+import { weatherFeed, type Forecast } from "./weather";
 import { weekBusy, type DayBusy } from "./week";
 
 // The home screen, /dashboard: where people are, the lights, and the garage door.
@@ -44,6 +45,7 @@ export interface HomeDeps {
   /** Air conditioner changes are queued (merged, and sent one at a time with a gap). Without one they are sent at once. */
   acQueue?: AcQueue | null;
   people: () => Person[];
+  weather?: () => Promise<Forecast>;
   /** The next 7 days of busy times, or an error message for the page. */
   week: () => Promise<DayBusy[]>;
   /** The printer and scanner, and how a finished scan reaches the owner (Telegram). Without it the Print page says it isn't set up. */
@@ -58,6 +60,9 @@ const ASSETS: Record<string, string> = {
   "fridge.css": "text/css; charset=utf-8",
   "home-common.js": JS,
   "sky.js": JS,
+  "moon.js": JS,
+  "weather-art.js": JS,
+  "weather.js": JS,
   "home.js": JS,
   "lights.js": JS,
   "tv.js": JS,
@@ -105,6 +110,11 @@ export function createHomeApp(deps: HomeDeps): Hono {
     c.header("Content-Type", type);
     c.header("Cache-Control", "private, max-age=300"); // the page links ?v=<version>, so a change is picked up
     return c.body(fs.readFileSync(file, "utf8"));
+  });
+
+  app.get("/api/weather", async (c) => {
+    const forecast = await deps.weather?.().catch(() => null);
+    return forecast ? c.json(forecast) : c.json({ error: "Forecast unavailable" }, 503);
   });
 
   // Lights, garage and people: polled every few seconds.
@@ -391,6 +401,7 @@ const scanTarget = ((): { service: NonNullable<typeof printService>; send: (pdf:
 })();
 
 export const homeRoutes = createHomeApp({
+  weather: weatherFeed(),
   access: {
     localHosts: [`127.0.0.1:${config.PORT}`, `localhost:${config.PORT}`],
     publicHost: config.PUBLIC_HOST,
