@@ -102,7 +102,7 @@ export interface PrintServiceOptions {
   host: string;
   log?: (m: string) => void;
   now?: () => Date;
-  /** The pieces that talk to the Mac's tools and the printer; tests give fakes. */
+  /** The pieces that talk to this computer's tools and the printer; tests give fakes. */
   render?: typeof render;
   /** Sends one copy and comes back when the printer has finished it. */
   sendOne?: (doc: Buffer, o: PrintOptions, name: string) => Promise<unknown>;

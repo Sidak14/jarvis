@@ -10,7 +10,7 @@ export interface JobContext {
 export type JobHandler = (ctx: JobContext) => void | Promise<void>;
 
 export interface JobOptions {
-  /** IANA time zone for the cron expression (default: this Mac's). */
+  /** IANA time zone for the cron expression (default: this Ubuntu machine's). */
   timezone?: string;
   /** A successful run that logged nothing is not recorded in `runs` (for jobs that run every minute). */
   quiet?: boolean;

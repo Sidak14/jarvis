@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { config } from "./config";
 
-// The dashboards show private data and can change things. They are served to this Mac, or
+// The dashboards show private data and can change things. They are served to this Ubuntu machine, or
 // through the Cloudflare tunnel. The tunnel is protected by Cloudflare Access, which logs me in
 // before a request reaches Jarvis. As a second check we only serve tunnel requests that arrive
 // on our own hostname and carry the Access header (presence only, not verified).

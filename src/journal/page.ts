@@ -325,7 +325,7 @@ footer{width:100%;display:flex;flex-direction:column;align-items:center}
 <div id="caps" aria-live="polite"></div>
 <div class="row"><button id="mute" type="button" hidden>Mute</button></div>
 <div class="gate"><label for="gate">Ignore quieter voices</label><select id="gate"><option value="off">Off</option><option value="low" selected>Low</option><option value="med">Medium</option><option value="high">High</option></select><div id="meter" title="Your mic level"><i></i></div></div>
-<p class="note">Earbuds work best. What you say is saved on your Mac as today's entry. No audio is recorded.</p>
+<p class="note">Earbuds work best. What you say is saved on your Ubuntu machine as today's entry. No audio is recorded.</p>
 </footer>
 <script>${SCRIPT}</script></body></html>`;
 }

@@ -1,4 +1,4 @@
-// A cheap code check for DMs, so a private conversation only leaves this Mac (for the model) when it
+// A cheap code check for DMs, so a private conversation only leaves this Ubuntu machine (for the model) when it
 // looks like it could be about a plan. No model, no cost. Deliberately a bit generous: a false yes
 // costs a fraction of a cent, a false no loses a plan.
 

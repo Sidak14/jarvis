@@ -10,7 +10,7 @@ Personal assistant server: Hono + better-sqlite3 + croner + zod, TypeScript on N
   (status, duration, captured log). A failing job never crashes the server.
 - `src/jobs/` job definitions. `heartbeat` runs every 5 minutes.
 - `src/app.ts` routes. `src/server.ts` entry point, binds to `127.0.0.1:8080` only.
-- `launchd/` service plist (Mac). `linux/` the Ubuntu setup: systemd units, `setup-ubuntu.sh`, and the move guide (`linux/README.md`).
+- `launchd/` the old Mac service plist (no longer used). `linux/` the Ubuntu setup: systemd units, `setup-ubuntu.sh`, and the move guide (`linux/README.md`).
 
 ## Setup
 
@@ -57,14 +57,12 @@ Call it from `src/server.ts`, rebuild, restart.
 
 ## Running as a service
 
-`launchd/com.jarvis.server.plist` runs `node dist/server.js` with `RunAtLoad` and `KeepAlive`
-(currently installed as a LaunchDaemon). After `npm run build`, restart by stopping the
-process (launchd relaunches it), or `sudo launchctl kickstart -k system/com.jarvis.server`.
-Logs go to `logs/`. The Cloudflare tunnel runs separately as `com.cloudflare.cloudflared`
-and maps the public hostname to `http://127.0.0.1:8080`.
+Jarvis runs on an Ubuntu machine at home (a Lenovo ThinkSmart Hub); it used to run on a Mac mini. The services are systemd user
+units in `linux/systemd/` (`jarvis`, `homeassistant`, `beeper-server`), installed by `linux/setup-ubuntu.sh`. After `npm run build`,
+restart with `systemctl --user restart jarvis`, or stop the process (systemd starts it again). Logs go to `logs/`. The Cloudflare
+tunnel runs separately as the system service `cloudflared` and maps the public hostname to `http://127.0.0.1:8080`.
 
-**On Ubuntu** the same jobs are systemd user units in `linux/systemd/` (`jarvis`, `homeassistant`, `beeper-server`), installed by
-`linux/setup-ubuntu.sh`; restart with `systemctl --user restart jarvis`. See `linux/README.md` for the full move from the Mac.
+See `linux/README.md` for how the move from the Mac was done. `launchd/` holds the old Mac service file, kept for reference.
 
 ## Spotify auto-like
 
@@ -74,7 +72,7 @@ Likes any song played more than 4 times in 2 days (`src/spotify/settings.ts`).
   run stores them in `play_history` (deduped by track id + played_at) and counts from there.
 - The rule, the thresholds and the cron schedule are all in `src/spotify/settings.ts`.
 - `GET /spotify`: status, **Run now** button with the job's output, and the recently played
-  songs with play counts and liked status. Works from this Mac and, behind Cloudflare Access,
+  songs with play counts and liked status. Works from this Ubuntu machine and, behind Cloudflare Access,
   from anywhere via the tunnel.
 - Setup: create an app at developer.spotify.com/dashboard (owner needs Premium), register a
   redirect URI, put `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` in `.env`, restart, then
@@ -216,20 +214,20 @@ Jarvis talks to you on Telegram. No LLM: every reply is deterministic code. Code
 - **Sheet:** columns H `Category` and I `Purpose` (add the headers). Answers are pushed to the
   existing row by the normal sync (retried until it works).
 - **Monthly recap** (`telegram-recap`, 9am Sydney, sent once per month for the month just ended; it
-  catches up for 3 days if the Mac was off on the 1st): total (AUD), count, by category, top 5
+  catches up for 3 days if the Ubuntu machine was off on the 1st): total (AUD), count, by category, top 5
   merchants, change vs the month before, and how many are unlabeled. `monthly_recaps` has the month
   as its primary key, so a month is never sent twice.
 - **Alerts** (`health-alerts`, every 10 min, each with a cooldown): sheet rows pending over 1 hour or
   an error repeating, Gmail login failures, a login/consent ending within 14 days (`consents` table;
   set `GMAIL_CONSENT_DAYS=7` while the Google app is in "Testing"), AI spend at 80% or the cap, and any
   job failing 3 runs in a row (`jobs.consecutive_failures`).
-  **Jarvis cannot alert when the Mac mini itself is down** (see below).
+  **Jarvis cannot alert when the Ubuntu machine itself is down** (see below).
 - **Quiet jobs:** `registerJob(..., { quiet: true })` does not record a successful run that logged
   nothing, so a per-minute job does not bury the run history. `{ timezone }` sets a cron time zone.
 - **Setup:** create the bot with BotFather, put `TELEGRAM_BOT_TOKEN` in `.env`, restart, message the
   bot `/start`, put the id it replies with in `TELEGRAM_OWNER_ID`, restart (a test message arrives),
   then set `TELEGRAM_QUESTIONS_ENABLED=true` and restart.
-- **Dead-man's switch (not built):** the cheapest way to hear about the Mac being down is an outside
+- **Dead-man's switch (not built):** the cheapest way to hear about the Ubuntu machine being down is an outside
   service that expects a ping, such as a free Healthchecks.io check: the `heartbeat` job would request
   its ping URL every 5 minutes, and Healthchecks emails or texts you when the pings stop.
 
@@ -241,8 +239,8 @@ to, adds them to your Google Calendar. `/plans` shows everything.
 
 - **Safe by default:** `PLANS_DRY_RUN=true` does everything except touch the calendar or send pings;
   what it WOULD do is logged and shown on `/plans`. Flip it to `false` after a few days of checking.
-- **Setup:** Beeper Server (headless; Desktop needs macOS 13+, this Mac is on 12) signed in and set to
-  start at login (see "Beeper Server on this Mac" below), token -> `BEEPER_ACCESS_TOKEN` in `.env`. Run `npm run build && npm run chats`
+- **Setup:** Beeper Server (headless) signed in and set to
+  start at login (see "Beeper Server on this Ubuntu machine" below), token -> `BEEPER_ACCESS_TOKEN` in `.env`. Run `npm run build && npm run chats`
   to list your chats, then write `data/plans-chats.json`:
   `{ "chats": [ { "id": "<chat id>", "name": "Footy boys" } ] }`. Add
   `https://<PUBLIC_HOST>/calendar/callback` as a redirect URI in Google Cloud, enable the Google
@@ -303,14 +301,12 @@ running. Needs: Gmail connected (`/gmail`), and `BEEPER_EMAIL` + `BEEPER_RECOVER
 messages, so keep `.env` private; a new key from the Beeper app invalidates the old one, so update `.env` then).
 If the Server is signed in but rejects the saved token, it cannot fix that itself (it needs an approval in a Beeper app).
 
-### Beeper Server on this Mac
+### Beeper Server on this Ubuntu machine
 
-The CLI (`beeper-cli`) installs a *staging* build, so the production Server is run by hand:
-unzip `beeper-server-<version>-macos-x64.zip` from Beeper's official feed into `~/beeper-prod-test/app`,
-and the LaunchAgent `~/Library/LaunchAgents/com.jarvis.beeper-server.plist` runs it with
-`HOME=~/beeper-prod-test/home` (its own data dir). It listens on 127.0.0.1:23373 only, uses about 1 GB
-of RAM and starts when you log in (auto-login must stay on). To update it, replace the app folder and
-`launchctl unload` / `load` the agent. If it is down, plans-poll just logs it and tries again.
+The production Server is run by hand: Beeper's official linux-x64 server build is unzipped into `~/beeper-prod-test/app`, and the
+systemd user unit `beeper-server` runs it with `HOME=~/beeper-prod-test/home` (its own data dir). It listens on 127.0.0.1:23373
+only. To update it, replace the app folder and run `systemctl --user restart beeper-server`. If it is down, plans-poll just logs
+it and tries again.
 
 ## Settings (editable on the dashboard, no restart)
 
@@ -396,8 +392,8 @@ approximate 12-hour day elsewhere. On secure connections, you can opt into devic
 the selected mode and coordinates rounded to 0.1° locally. Reset clears the saved location.
 It is linked from the main page's nav ("Dashboard"). `/fridge` redirects to it.
 
-- **No code. Who may open it** (`src/fridge/access.ts`): (1) this Mac, (2) any device on the **home network** that connects
-  directly, with no login: the fridge opens `http://<this Mac's home address>:8080/dashboard` (give the Mac a fixed address in the
+- **No code. Who may open it** (`src/fridge/access.ts`): (1) this Ubuntu machine, (2) any device on the **home network** that connects
+  directly, with no login: the fridge opens `http://<this Ubuntu machine's home address>:8080/dashboard` (give it a fixed address in the
   router, a DHCP reservation), (3) someone **Cloudflare Access logged in** through the tunnel whose email is on `DASHBOARD_EMAILS`
   in `.env`. Everyone else gets 403 (logged as `[home] refused ...`).
 - **Jarvis listens on the home network too** (`HOST` is `0.0.0.0`). `app.ts` makes a device there reach `/dashboard` and nothing
@@ -417,8 +413,8 @@ It is linked from the main page's nav ("Dashboard"). `/fridge` redirects to it.
   `cover.garage_door` (Home Assistant only lets Open through when closed and Close when open). The button asks "Tap again" first.
 - **Where people are:** `GET /dashboard/api/state` (`people`) reads `person_location` (see Location): you, Mom and Sukhleen. When you arrive home the garage opens if it is closed (not for the others); a minute after anyone leaves, a garage opened in the last 3 minutes is closed. Telegram only covers you: when a garage is closed after you leave, and problems (the garage or driveway lights didn't work). The garage opening when you arrive is not reported.
 - **Busy times:** `GET /dashboard/api/week`, cached 5 minutes; needs the calendar login (`/calendar/login`).
-- **Reaching it:** `http://127.0.0.1:8080/dashboard` on this Mac, or `https://<PUBLIC_HOST>/dashboard`. The server only listens on
-  this Mac (`HOST` in `config.ts`).
+- **Reaching it:** `http://127.0.0.1:8080/dashboard` on this Ubuntu machine, or `https://<PUBLIC_HOST>/dashboard`. The server only listens on
+  this Ubuntu machine (`HOST` in `config.ts`).
 - **Changing the css or js in `public/`:** bump `HOME_ASSET_VERSION` in `src/fridge/page.ts`.
 
 ## Print and scan (Brother MFC-L8690CDW)

@@ -5,7 +5,7 @@ import type { GmailClient } from "../gmail/client";
 //   1. sign in with the email address: Beeper emails a code, which is read from Gmail (it is in the subject line)
 //   2. verify the Server as a trusted device with the recovery key
 //   3. wait for the first sync, then keep the new token
-// It only talks to Beeper Server on this Mac (127.0.0.1) and to Gmail (read-only). The code, recovery key and tokens are never
+// It only talks to Beeper Server on this Ubuntu machine (127.0.0.1) and to Gmail (read-only). The code, recovery key and tokens are never
 // logged and never end up in an error message.
 
 export type SetupState = "needs-login" | "initializing" | "needs-cross-signing-setup" | "needs-verification" | "needs-secrets" | "needs-first-sync" | "ready";
@@ -21,7 +21,7 @@ export interface HealDeps {
   waitForCode(since: Date): Promise<string | null>;
   /** Keep the new token (the real one writes .env and switches Jarvis over to it). */
   saveToken(token: string): void;
-  /** Restart the Server if it does not answer (the real one asks launchd to). */
+  /** Restart the Server if it does not answer (the real one asks systemd to). */
   restartServer(): Promise<void>;
   sleep(ms: number): Promise<void>;
   now(): Date;

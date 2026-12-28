@@ -1,8 +1,8 @@
 import type { Context, MiddlewareHandler } from "hono";
 
 // Who may open the home screen (/dashboard). There is no code any more. A request is let in if:
-//   1. it comes from this Mac itself (127.0.0.1), or
-//   2. it comes straight from a device on the HOME network (http://<this Mac's address>:8080/dashboard, no Cloudflare), or
+//   1. it comes from this Ubuntu machine itself (127.0.0.1), or
+//   2. it comes straight from a device on the HOME network (http://<this Ubuntu machine's address>:8080/dashboard, no Cloudflare), or
 //   3. it comes through the Cloudflare tunnel and Cloudflare Access logged in someone whose email is on DASHBOARD_EMAILS.
 // Anything else gets 403. Cloudflare Access sits in front of the tunnel, so a tunnel request that carries an Access login
 // was really logged in; the email comes from the header Cloudflare adds.
@@ -24,7 +24,7 @@ export function remoteAddress(c: Context): string {
   return (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? "";
 }
 
-/** A home-network address: 192.168.x.x, 10.x.x.x, 172.16-31.x.x, or the IPv6 equivalents. Not this Mac, not the internet. */
+/** A home-network address: 192.168.x.x, 10.x.x.x, 172.16-31.x.x, or the IPv6 equivalents. Not this Ubuntu machine, not the internet. */
 export function isHomeNetwork(address: string): boolean {
   const ip = address.replace(/^::ffff:/i, "");
   if (/^(10\.|192\.168\.)/.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return true;

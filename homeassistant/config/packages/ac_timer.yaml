@@ -4,7 +4,7 @@
 # When it finishes the AC is switched off; if the AC does not answer (Actron's cloud is needed to switch it), it tries again twice.
 
 # BACKUP on the AC itself: when this timer starts, the AC's own timer (the one in the Actron app, kept on the unit) is set to the next
-# 30-minute step above the length (50 min -> 60, 60 -> 90, 10 -> 30). If the Mac or Home Assistant is down, the AC still switches itself off. When
+# 30-minute step above the length (50 min -> 60, 60 -> 90, 10 -> 30). If the Ubuntu machine or Home Assistant is down, the AC still switches itself off. When
 # this timer ends or is cancelled the backup is cleared, so it can't switch the AC off later by surprise. The command, found by
 # watching the app: PUT .../rest/v0/device/<block>_0_2_4 with {"DA":{"Action-Start-Timer-Minutes": 90}} (null cancels).
 # Needs actron_username and actron_password in secrets.yaml (python3 -I ~/jarvis/homeassistant/actron/secrets_from_env.py).

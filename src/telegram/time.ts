@@ -1,6 +1,6 @@
 import { NOTIFY_END_MINUTE, NOTIFY_START_MINUTE, TIMEZONE } from "./settings";
 
-// Everything about "when" is Sydney time, whatever time zone this Mac is set to.
+// Everything about "when" is Sydney time, whatever time zone this Ubuntu machine is set to.
 
 const formatter = new Intl.DateTimeFormat("en-AU", {
   timeZone: TIMEZONE,

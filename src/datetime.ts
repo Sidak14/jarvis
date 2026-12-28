@@ -4,7 +4,7 @@
 /** True if the text has a time of day in it ("12:27", "T12:27:00Z"). */
 export const hasTimeOfDay = (s: string) => /\d{1,2}:\d{2}/.test(s);
 
-/** Calendar day (YYYY-MM-DD) of a moment, in this Mac's time zone. */
+/** Calendar day (YYYY-MM-DD) of a moment, in this Ubuntu machine's time zone. */
 const localDay = (d: Date) => d.toLocaleDateString("sv-SE");
 
 /**

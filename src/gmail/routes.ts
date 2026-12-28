@@ -12,7 +12,7 @@ import { buildGmail } from "../ui/vm/gmail";
 
 export const gmailRoutes = new Hono();
 
-// Same access rules as /spotify (this Mac, or the Cloudflare Access tunnel).
+// Same access rules as /spotify (this Ubuntu machine, or the Cloudflare Access tunnel).
 const pendingStates = new Map<string, number>(); // login state -> expiry (ms)
 const STATE_TTL_MS = 10 * 60 * 1000;
 

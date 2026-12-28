@@ -95,7 +95,7 @@ export function formatRecap(r: Recap): string {
 
 /**
  * Send last month's recap if it is due and has not been sent. Runs daily at 9am Sydney, so it is
- * sent on the 1st, or (if the Mac was off) within the next few days. The month is the primary key
+ * sent on the 1st, or (if the Ubuntu machine was off) within the next few days. The month is the primary key
  * of monthly_recaps, so a month is never sent twice, however often this is called.
  */
 export function sendRecapIfDue(deps: {

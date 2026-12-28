@@ -57,7 +57,7 @@ export const MAX_MESSAGE_CHARS = 4000; // Telegram's limit is 4096
 // ---- Monthly recap: runs daily at 9am Sydney and sends last month's recap once
 export const RECAP_JOB = "telegram-recap";
 export const RECAP_CRON = "0 9 * * *";
-/** If the Mac was off on the 1st, still send during the first few days. */
+/** If the Ubuntu machine was off on the 1st, still send during the first few days. */
 export const RECAP_CATCHUP_DAYS = 3;
 
 // ---- Alerts

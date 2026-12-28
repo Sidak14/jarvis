@@ -21,7 +21,7 @@ import { buildVoice } from "./vm/voice";
 import type { ExpenseSource, SheetStatus } from "./vm/types";
 
 // The dashboard pages that are not part of a module: Overview, Expenses, Jobs, and the two static files.
-// Every route sits behind dashboardAccess (this Mac, or the Cloudflare Access tunnel), like the other dashboards.
+// Every route sits behind dashboardAccess (this Ubuntu machine, or the Cloudflare Access tunnel), like the other dashboards.
 
 export const uiRoutes = new Hono();
 

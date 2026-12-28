@@ -41,5 +41,5 @@ logger:
     homeassistant.components.shelly: info
     homeassistant.components.zha: info
     homeassistant.components.automation: info
-    # No Bluetooth manager on this Mac: it logs an error every 15 seconds. Harmless, so silence it.
+    # No Bluetooth manager on this Ubuntu machine: it logs an error every 15 seconds. Harmless, so silence it.
     bleak_retry_connector.bluez: critical

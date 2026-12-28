@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 
 export const ROOT = path.resolve(__dirname, "..");
-// Listens on this Mac AND the home network, so the fridge can open http://<this Mac>:8080/dashboard without Cloudflare.
+// Listens on this Ubuntu machine AND the home network, so the fridge can open http://<this Ubuntu machine>:8080/dashboard without Cloudflare.
 // A device on the home network can reach ONLY /dashboard (app.ts refuses everything else); the router must not forward port 8080.
 export const HOST = "0.0.0.0";
 
@@ -108,7 +108,7 @@ const schema = z.object({
   // Where the monthly backup is also saved: a synced folder, so a copy leaves this computer. On a Mac the default is iCloud Drive/Jarvis
   // Backups. On Linux there is no default: point it at a folder synced to the cloud (for example an rclone-mounted Google Drive folder).
   BACKUP_DIR: z.string().min(1).optional(),
-  // Home Assistant (local, on this Mac). Optional: without a token the fridge page cannot show or switch lights.
+  // Home Assistant (local, on this Ubuntu machine). Optional: without a token the fridge page cannot show or switch lights.
   HA_URL: z.url().default("http://127.0.0.1:8123"),
   HA_TOKEN: z.string().min(1).optional(),
   // The home screen (/dashboard, the kitchen fridge). Who may open it through the Cloudflare tunnel: the emails Cloudflare Access

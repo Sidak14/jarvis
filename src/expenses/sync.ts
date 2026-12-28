@@ -88,7 +88,7 @@ export async function syncExpenses(opts: {
         log(`expense #${row.id} was already in the Sheet (row ${sheetRow}), not writing it again`);
       } else {
         sheetRow = await sheets.appendRow([
-          new Date(row.occurred_at).toLocaleString("sv-SE"), // "2026-11-10 12:27:00", this Mac's time
+          new Date(row.occurred_at).toLocaleString("sv-SE"), // "2026-11-10 12:27:00", this Ubuntu machine's time
           row.merchant,
           row.amount_cents / 100,
           row.currency,

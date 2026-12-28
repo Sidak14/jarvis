@@ -24,7 +24,7 @@ async function verdict(headers: Record<string, string>, deps = access(), from = 
 }
 
 describe("dashboard access", () => {
-  it("lets in this Mac itself", async () => {
+  it("lets in this Ubuntu machine itself", async () => {
     assert.equal((await verdict({ host: LOCAL })).verdict, "local");
   });
 
@@ -35,7 +35,7 @@ describe("dashboard access", () => {
 
   it("does not treat the internet, or a tunnel request, as the home network", async () => {
     assert.equal((await verdict({ host: "192.168.1.20:8080" }, access(), "203.0.113.5")).verdict, "denied");
-    // through Cloudflare the connection comes from this Mac, and the header names the real client
+    // through Cloudflare the connection comes from this Ubuntu machine, and the header names the real client
     assert.equal((await verdict({ host: HOST, "cf-connecting-ip": "192.168.1.50" }, access(), "192.168.1.50")).verdict, "denied");
     assert.equal((await verdict({ host: "192.168.1.20:8080" }, access(), "")).verdict, "denied");
   });
@@ -349,7 +349,7 @@ function fakeHa() {
   return { ha, states, switched, pressed, keys, sources, snapshots, acCommands, setGarage: (g: GarageState) => (garage = g) };
 }
 
-const IN = { host: LOCAL }; // this Mac: let in
+const IN = { host: LOCAL }; // this Ubuntu machine: let in
 const post = (app: ReturnType<typeof createHomeApp>, path: string, body: unknown, headers: Record<string, string> = {}) =>
   app.request(path, { method: "POST", headers: { ...IN, "content-type": "application/json", "x-fridge": "1", ...headers }, body: JSON.stringify(body) });
 

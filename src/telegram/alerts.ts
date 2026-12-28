@@ -16,7 +16,7 @@ import {
 
 // The "silent failure" fix: look for things that are quietly broken and say so on Telegram.
 // Each alert has a key and a cooldown (see notify), so a problem that stays broken does not spam.
-// Jarvis cannot alert if the whole Mac mini is down: that needs something outside it.
+// Jarvis cannot alert if the whole Ubuntu machine is down: that needs something outside it.
 
 /** Returns the keys of the alerts that were actually queued this time. */
 export function checkAlerts(deps: { db: Database.Database; notify: Outbox["notify"]; now?: Date }): string[] {

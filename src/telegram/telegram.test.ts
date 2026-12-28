@@ -877,7 +877,7 @@ describe("monthly recap", () => {
     assert.equal(db.prepare(`SELECT COUNT(*) FROM monthly_recaps`).pluck().get(), 1);
   });
 
-  it("catches up for a few days if the Mac was off on the 1st, but not later", () => {
+  it("catches up for a few days if the Ubuntu machine was off on the 1st, but not later", () => {
     assert.equal(sendRecapIfDue({ db, notify: out.notify, now: new Date("2026-11-03T00:00:00Z") }), "sent"); // 11am on the 3rd
     const db2 = newDb();
     const out2 = createOutbox({ db: db2, send: null });

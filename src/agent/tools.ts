@@ -461,7 +461,7 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
     },
   );
 
-  // ---- hands on the Mac (needs his yes on Telegram, the passphrase once on a call)
+  // ---- hands on the Ubuntu machine (needs his yes on Telegram, the passphrase once on a call)
   // On a call he chooses: stay on the line and hear it work (live), or be rung back with the result (callback).
   const askedMode = new Map<string, { task: string; at: number }>();
   const startJob = async (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx: ToolContext, browse: boolean): Promise<string> => {
@@ -501,10 +501,10 @@ export function buildAgentTools(deps: AgentDeps): AgentTool[] {
   tools.push({
     name: "computer",
     description:
-      "Hands on his Mac: Claude Code with every permission, the same as in a terminal. It can do anything a person at the computer can: run commands, read and write files, change Jarvis's own code, search and read the web, use his connected accounts (Gmail, Calendar, Drive, Notion, Hevy), install and fix things, research. Use it for ANYTHING the other tools cannot do: never tell him you can't do something, use this instead. task: the full instruction with every detail he gave. On a call, mode: 'live' (he stays on the line and hears it work, and can talk to it) or 'callback' (he is rung with the result): leave mode out unless he already said, and you will be told to ask him. continue: true to carry on the last computer job's conversation (he says 'continue', 'keep going', 'also make it...'): put his new words in task.",
+      "Hands on his home computer (the Ubuntu machine Jarvis runs on; it is no longer a Mac): Claude Code with every permission, the same as in a terminal. It can do anything a person at the computer can: run commands, read and write files, change Jarvis's own code, search and read the web, use his connected accounts (Gmail, Calendar, Drive, Notion, Hevy), install and fix things, research. Use it for ANYTHING the other tools cannot do: never tell him you can't do something, use this instead. task: the full instruction with every detail he gave. On a call, mode: 'live' (he stays on the line and hears it work, and can talk to it) or 'callback' (he is rung with the result): leave mode out unless he already said, and you will be told to ask him. continue: true to carry on the last computer job's conversation (he says 'continue', 'keep going', 'also make it...'): put his new words in task.",
     schema: z.object({ task: z.string().min(2).max(3000), mode: z.enum(["live", "callback"]).optional(), continue: z.boolean().optional() }),
     gate: "confirm",
-    describe: ((a: { task: string; continue?: boolean }) => (a.continue ? `carry on with the last job on your Mac: ${a.task.slice(0, 120)}` : `hand this to Claude Code on your Mac: ${a.task.slice(0, 140)}`)) as never,
+    describe: ((a: { task: string; continue?: boolean }) => (a.continue ? `carry on with the last job on your Ubuntu machine: ${a.task.slice(0, 120)}` : `hand this to Claude Code on your Ubuntu machine: ${a.task.slice(0, 140)}`)) as never,
     working: "On it.",
     run: (a: { task: string; mode?: "live" | "callback"; continue?: boolean }, ctx) => startJob(a, ctx, false),
   });
