@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { config, ROOT } from "../config";
 import { findMyFrom } from "../location/findmy";
@@ -13,6 +15,8 @@ import { AiCapError, LlmError } from "../ai/llm";
 import { buildSystemPrompt, profileEmail, profileLine } from "./context";
 import { Conversation, createEngine } from "./engine";
 import { createGateway } from "./gateway";
+import { createSdkEngine } from "./sdk";
+import { sdkMcpServer, sdkQuery } from "./sdk-tools";
 import { createMaps } from "./maps";
 import { sharedAcQueue } from "../fridge/ac-shared";
 import { createWebSearch } from "./web";
@@ -22,7 +26,7 @@ import { AgentJobs, type JobRow } from "../agentic/jobs";
 import { LiveCalls } from "../voice/live";
 import { addCallback, setStatus } from "../callback/store";
 
-// The assistant, wired to the real Jarvis: one engine for Telegram and for phone calls. Without AI_GATEWAY_API_KEY it is off.
+// The assistant, wired to the real Jarvis: one engine for Telegram and for phone calls (ASSISTANT_ENGINE picks which).
 
 /** The last 24 hours of WhatsApp and Instagram, in memory (null when Beeper isn't set up). */
 export const chatWindow = createChatWindow({
@@ -96,43 +100,99 @@ const tools = buildAgentTools({
   live: liveCalls,
 });
 
-const engine = config.AI_GATEWAY_API_KEY
-  ? createEngine({
-      gateway: createGateway({ apiKey: config.AI_GATEWAY_API_KEY, db, feature: "assistant" }),
-      tools,
-      systemPrompt: buildSystemPrompt,
-      phrase: () => config.VOICE_OPEN_PHRASE,
-      // On a phone call (caller ID can be faked) every action needs the passphrase; on Telegram (only the owner's own account can write) a yes does.
-      confirmWith: (channel) => (channel === "voice" ? "passphrase" : "yes"),
-      onLocked: () => notify("🔒 Three wrong passphrases to the assistant. It is locked for that conversation."),
-      log: (m) => console.log(`[assistant] ${m}`),
-    })
-  : null;
+const rules = {
+  tools,
+  systemPrompt: buildSystemPrompt,
+  phrase: () => config.VOICE_OPEN_PHRASE,
+  // On a phone call (caller ID can be faked) every action needs the passphrase; on Telegram (only the owner's own account can write) a yes does.
+  confirmWith: (channel: Channel) => (channel === "voice" ? ("passphrase" as const) : ("yes" as const)),
+  onLocked: () => notify("🔒 Three wrong passphrases to the assistant. It is locked for that conversation."),
+  log: (m: string) => console.log(`[assistant] ${m}`),
+};
+
+/** The installed `claude` (the one that is logged in and linked to Chrome), else the copy that comes with the SDK. */
+function claudeBinary(): string | undefined {
+  const bin = process.env.CLAUDE_BIN ?? path.join(os.homedir(), ".local", "bin", "claude");
+  return fs.existsSync(bin) ? bin : undefined;
+}
+// An API key in the environment would be billed instead of the Claude login (and Chrome does not work with one), so it is left out.
+const claudeEnv = () => {
+  const env: Record<string, string | undefined> = { ...process.env, ENABLE_TOOL_SEARCH: "false" };
+  delete env.ANTHROPIC_API_KEY;
+  delete env.ANTHROPIC_AUTH_TOKEN;
+  return env;
+};
+
+const sdk =
+  config.ASSISTANT_ENGINE === "sdk"
+    ? createSdkEngine({
+        ...rules,
+        query: sdkQuery,
+        mcpServer: sdkMcpServer,
+        model: config.ASSISTANT_MODEL,
+        shell: config.ASSISTANT_SHELL,
+        browser: config.BROWSER_DEVICE_ID,
+        base: { cwd: os.homedir(), pathToClaudeCodeExecutable: claudeBinary(), env: claudeEnv() },
+      })
+    : null;
+const engine = sdk ?? (config.AI_GATEWAY_API_KEY ? createEngine({ ...rules, gateway: createGateway({ apiKey: config.AI_GATEWAY_API_KEY, db, feature: "assistant" }) }) : null);
 
 const conversations = new Map<string, Conversation>();
 const FORGET_MS = 6 * 3_600_000;
 
-/** What the assistant says back to `text`. `key` is the conversation: "telegram", or a phone call's id. null if the assistant is off. */
-export const assistant: { reply(key: string, channel: Channel, text: string, onProgress?: (text: string) => void, extra?: string): Promise<string> } | null = engine
+function forget(key: string): void {
+  const c = conversations.get(key);
+  if (c) sdk?.close(c);
+  conversations.delete(key);
+}
+
+function conversation(key: string, channel: Channel): Conversation {
+  const now = Date.now();
+  for (const [k, c] of conversations) if (now - c.touched > FORGET_MS) forget(k);
+  let c = conversations.get(key);
+  if (!c) {
+    c = new Conversation();
+    if (channel === "voice") c.callId = key;
+    c.owner = key === "telegram";
+    c.touched = now;
+    conversations.set(key, c);
+  }
+  return c;
+}
+
+export interface Assistant {
+  /** What to say back to `text`. `key` is the conversation: "telegram", or a phone call's id. `onText` gets the answer as it is written. */
+  reply(key: string, channel: Channel, text: string, onProgress?: (text: string) => void, extra?: string, onText?: (delta: string) => void): Promise<string>;
+  /** A call has connected: get ready before he speaks. */
+  warm(key: string, channel: Channel): void;
+  /** A call has ended. */
+  end(key: string): void;
+}
+
+/** null if the assistant is off. */
+export const assistant: Assistant | null = engine
   ? {
-      async reply(key, channel, text, onProgress, extra) {
-        const now = Date.now();
-        for (const [k, c] of conversations) if (now - c.touched > FORGET_MS) conversations.delete(k);
-        let c = conversations.get(key);
-        if (!c) {
-          c = new Conversation();
-          if (channel === "voice") c.callId = key;
-          conversations.set(key, c);
-        }
+      async reply(key, channel, text, onProgress, extra, onText) {
+        const c = conversation(key, channel);
         try {
-          return await engine.respond(c, text, channel, onProgress, extra);
+          return await engine.respond(c, text, channel, onProgress, extra, onText);
         } catch (err) {
           console.error(`[assistant] failed: ${(err as Error).message}`);
           if (err instanceof AiCapError) return "I've reached my AI usage limit for now, so I can't think any more until it resets.";
           if (err instanceof LlmError) return "I couldn't reach my brain just now. Try again in a moment.";
           return "Something went wrong on my side. Nothing was done.";
+        } finally {
+          if (key.startsWith("task-")) forget(key); // a background job is one message: don't keep its process
         }
       },
+      warm: (key, channel) => {
+        try {
+          sdk?.warm(conversation(key, channel), channel);
+        } catch (err) {
+          console.error(`[assistant] couldn't get ready: ${(err as Error).message}`);
+        }
+      },
+      end: forget,
     }
   : null;
 

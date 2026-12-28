@@ -15,6 +15,7 @@ sudo apt-get update
 # ghostscript + imagemagick + qpdf: printing and scanning (src/print/render-linux.ts) and gym photos.
 # The lib*/ffmpeg/bluez list is what Home Assistant Core needs to build and run its Python packages.
 sudo apt-get install -y curl git build-essential python3 ghostscript imagemagick qpdf openssh-server ca-certificates gnupg \
+  xvfb openbox x11vnc \
   autoconf bluez ffmpeg libffi-dev libssl-dev libjpeg-dev zlib1g-dev libopenjp2-7 libtiff6 libturbojpeg0-dev liblapack3 liblapack-dev tzdata
 
 echo "== Node.js 22"
@@ -29,6 +30,12 @@ if ! command -v cloudflared >/dev/null; then
   curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
   echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
   sudo apt-get update && sudo apt-get install -y cloudflared
+fi
+
+echo "== Google Chrome (the browser Jarvis drives, on a virtual screen)"
+if ! command -v google-chrome >/dev/null; then
+  curl -fsSL -o /tmp/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+  sudo apt-get install -y /tmp/google-chrome.deb
 fi
 
 echo "== Claude Code (the computer agent)"
@@ -55,7 +62,8 @@ echo "== services (systemd user units, started at boot without a login)"
 mkdir -p "$HOME/.config/systemd/user"
 cp linux/systemd/*.service "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
-systemctl --user enable jarvis.service homeassistant.service beeper-server.service
+systemctl --user enable jarvis.service homeassistant.service beeper-server.service \
+  jarvis-xvfb.service jarvis-browser.service jarvis-vscreen-vnc.service
 sudo loginctl enable-linger "$USER"
 
 echo "== cameras full screen at login"

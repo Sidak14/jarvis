@@ -43,7 +43,11 @@ export interface VoiceDeps {
   /** Called with the finished call (for the alert follow-up: Telegram if nobody answered). */
   onCallEnded?: (call: CallRow) => void;
   /** The assistant that answers on a call (see /llm/chat/completions below). null = off. */
-  assistant?: { reply(key: string, channel: "voice", text: string, onProgress?: (text: string) => void, extra?: string): Promise<string> } | null;
+  assistant?: {
+    reply(key: string, channel: "voice", text: string, onProgress?: (text: string) => void, extra?: string, onText?: (delta: string) => void): Promise<string>;
+    warm?: (key: string) => void;
+    end?: (key: string) => void;
+  } | null;
   now?: () => Date;
   log?: (m: string) => void;
   /** Abbreviations to say in full on calls (data/abbreviations.json), or null to leave the text as it is. */
@@ -142,7 +146,7 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     const started = performance.now();
     const assistant = deps.assistant;
     const id = call.id;
-    const run = (progress?: (text: string) => void) => assistant.reply(id, "voice", said.trim().slice(0, 1000), progress, extra || undefined);
+    const run = (progress?: (text: string) => void, onText?: (delta: string) => void) => assistant.reply(id, "voice", said.trim().slice(0, 1000), progress, extra || undefined, onText);
     const expander = new StreamExpander(deps.expansions?.() ?? null);
     if (body.stream === false) {
       const text = spokenName(expander.push(await run()) + expander.flush());
@@ -159,8 +163,17 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
           };
           // Every piece goes through the expander, which holds back a word that may be cut off and lets it out with the next piece.
           const send = (text: string) => raw(spokenName(expander.push(text)));
+          // With the SDK engine the answer arrives piece by piece; otherwise (and for answers made by code) all at once.
+          let streamed = "";
           try {
-            send(await run((note) => send(`${note} `)));
+            const answer = await run(
+              (note) => send(`${streamed && !streamed.endsWith(" ") ? " " : ""}${note} `),
+              (delta) => {
+                streamed += delta;
+                send(delta);
+              },
+            );
+            if (!streamed.includes(answer.trim())) send(`${streamed ? " " : ""}${answer}`);
           } catch {
             send("Something went wrong on my side.");
           }
@@ -192,6 +205,7 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
         const assistantId = deps.assistantId();
         if (!assistantId) return c.json({ error: "Jarvis isn't set up for calls yet." });
         registerCall(deps.db, { id: call.id, direction: "inbound", number: call.number }, now());
+        deps.assistant?.warm?.(call.id);
         return c.json({ assistantId });
       }
       deps.notify(`📞 Someone phoned the Jarvis number and was turned away (${maskPhone(call?.number)}).`, { dedupeKey: `voice-stranger-${maskPhone(call?.number)}`, cooldownMs: 60 * 60_000 });
@@ -200,6 +214,7 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
 
     if (message.type === "end-of-call-report" && call) {
       deps.live?.callEnded(call.id);
+      deps.assistant?.end?.(call.id);
       const row = finishCall(deps.db, call.id, parseEndReport(message), now());
       if (row) {
         if (row.cost_usd !== null) recordUsage(deps.db, row.cost_usd, now());
@@ -243,7 +258,9 @@ function voiceAssistant(): VoiceDeps["assistant"] {
   const a = assistant;
   if (!a) return null;
   return {
-    reply: async (key, _channel, text, onProgress, extra) => {
+    warm: (key) => a.warm(key, "voice"),
+    end: (key) => a.end(key),
+    reply: async (key, _channel, text, onProgress, extra, onText) => {
       // A call switched into journal mode ("let's journal"): the journal's engine answers, and the turns are written to the journal.
       if (phoneJournal.has(key) && journalEngine) {
         journal.record(key, "you", text);
@@ -252,7 +269,7 @@ function voiceAssistant(): VoiceDeps["assistant"] {
         // The journal ends with "Talk soon."; on this assistant the phrase that hangs up is different.
         return said.replace(/Talk soon\.?\s*$/i, HANG_UP_PHRASE);
       }
-      return a.reply(key, "voice", text, onProgress, extra);
+      return a.reply(key, "voice", text, onProgress, extra, onText);
     },
   };
 }

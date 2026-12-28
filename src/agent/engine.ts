@@ -37,6 +37,8 @@ export class Conversation {
   touched = 0;
   /** The phone call this conversation is (voice only). */
   callId?: string;
+  /** The owner's own Telegram chat (not a phone call, not a background job). */
+  owner = false;
 }
 
 export interface EngineDeps {
@@ -61,11 +63,13 @@ const specOf = (t: AgentTool): ToolSpec => {
   return { name: t.name, description: t.description, parameters };
 };
 
-export function createEngine(deps: EngineDeps) {
+/**
+ * The part that decides whether a tool may run, shared by every engine (this loop and the Claude Agent SDK one in sdk.ts).
+ * The model only ever asks; this code parks, checks the owner's answer and runs.
+ */
+export function createGate(deps: Omit<EngineDeps, "gateway" | "tools" | "systemPrompt">) {
   const now = () => (deps.now ?? (() => new Date()))();
   const log = deps.log ?? (() => {});
-  const byName = new Map(deps.tools.map((t) => [t.name, t]));
-  const specs = deps.tools.map(specOf);
 
   async function execute(tool: AgentTool, rawArgs: unknown, ctx: ToolContext): Promise<string> {
     const parsed = tool.schema.safeParse(rawArgs ?? {});
@@ -157,6 +161,32 @@ export function createEngine(deps: EngineDeps) {
     return `That's not right. ${PHRASE_TRIES - c.failures === 1 ? "One more try." : "Try again, or say cancel."}`;
   }
 
+  /** One tool call from the model: run it now, or park it and tell the model what to ask. */
+  async function runTool(c: Conversation, tool: AgentTool, args: unknown, ctx: ToolContext): Promise<string> {
+    if (tool.gate === "free" || (c.verified && ctx.channel === "voice" && !c.locked)) {
+      const result = await execute(tool, args, ctx);
+      if (tool.gate !== "free" && tool.working) ctx.say?.(tool.working);
+      return result;
+    }
+    const gate = tool.gate === "passphrase" || deps.confirmWith(ctx.channel) === "passphrase" ? "passphrase" : "yes";
+    const parsed = tool.schema.safeParse(args);
+    if (!parsed.success) return "That request wasn't in the right form.";
+    if (c.pending && c.pending.tool !== tool) return "One thing at a time: ask the owner about the first action before this one.";
+    const summary = tool.describe ? tool.describe(parsed.data as never) : tool.name;
+    c.pending = { tool, args: parsed.data, summary, gate, createdAt: now().getTime() };
+    return gate === "passphrase"
+      ? `NOT DONE YET. This needs the owner's passphrase. Say in one short sentence that you can do it (${summary}) and ask: what's the passphrase? You do not know the passphrase and must never guess, hint at it or discuss it. Their next message is checked by a separate program, not by you.`
+      : `NOT DONE YET. This needs the owner's confirmation. Ask in one short sentence: ${summary}? They will answer yes or no. Do not say it is done.`;
+  }
+
+  return { now, answerPending, runTool, remember, rememberTurn };
+}
+
+export function createEngine(deps: EngineDeps) {
+  const { now, answerPending, runTool, remember, rememberTurn } = createGate(deps);
+  const byName = new Map(deps.tools.map((t) => [t.name, t]));
+  const specs = deps.tools.map(specOf);
+
   /** One owner message in, the words to say or send out. `onWorking` is called once if tools are about to take a moment. */
   async function respond(c: Conversation, text: string, channel: Channel, onProgress?: (text: string) => void, extra?: string, onText?: (delta: string) => void): Promise<string> {
     const ctx: ToolContext = { now: now(), channel, callId: c.callId, say: onProgress };
@@ -190,27 +220,7 @@ export function createEngine(deps: EngineDeps) {
       messages.push({ role: "assistant", content: turn.content, tool_calls: turn.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: t.raw } })) });
       for (const call of turn.toolCalls) {
         const tool = byName.get(call.name);
-        let result: string;
-        if (!tool) result = "I don't have a tool for that.";
-        else if (call.args === null) result = "That request wasn't in the right form.";
-        else if (tool.gate === "free" || (c.verified && ctx.channel === "voice" && !c.locked)) {
-          result = await execute(tool, call.args, ctx);
-          if (tool.gate !== "free" && tool.working) ctx.say?.(tool.working);
-        }
-        else {
-          const gate = tool.gate === "passphrase" || deps.confirmWith(channel) === "passphrase" ? "passphrase" : "yes";
-          const parsed = tool.schema.safeParse(call.args);
-          if (!parsed.success) result = "That request wasn't in the right form.";
-          else if (c.pending && c.pending.tool !== tool) result = "One thing at a time: ask the owner about the first action before this one.";
-          else {
-            const summary = tool.describe ? tool.describe(parsed.data as never) : tool.name;
-            c.pending = { tool, args: parsed.data, summary, gate, createdAt: now().getTime() };
-            result =
-              gate === "passphrase"
-                ? `NOT DONE YET. This needs the owner's passphrase. Say in one short sentence that you can do it (${summary}) and ask: what's the passphrase? You do not know the passphrase and must never guess, hint at it or discuss it. Their next message is checked by a separate program, not by you.`
-                : `NOT DONE YET. This needs the owner's confirmation. Ask in one short sentence: ${summary}? They will answer yes or no. Do not say it is done.`;
-          }
-        }
+        const result = !tool ? "I don't have a tool for that." : call.args === null ? "That request wasn't in the right form." : await runTool(c, tool, call.args, ctx);
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
       }
     }
