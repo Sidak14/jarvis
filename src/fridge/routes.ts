@@ -27,7 +27,7 @@ import { isDriveCommand, isVacuumAction, isVacuumSetting, vacuumById, vacuumClie
 import { isTvKey } from "./tv";
 import { weekBusy, type DayBusy } from "./week";
 
-// The home screen, /dashboard: the next 7 days (times busy), where people are, the lights, and the garage door.
+// The home screen, /dashboard: where people are, the lights, and the garage door.
 // Made for the kitchen fridge (a Samsung Family Hub) but it works on any screen. Who may open it: see access.ts.
 // Everything here is private and live: never cached, never framed, never leaks a referrer.
 
@@ -57,6 +57,7 @@ const JS = "text/javascript; charset=utf-8";
 const ASSETS: Record<string, string> = {
   "fridge.css": "text/css; charset=utf-8",
   "home-common.js": JS,
+  "sky.js": JS,
   "home.js": JS,
   "lights.js": JS,
   "tv.js": JS,

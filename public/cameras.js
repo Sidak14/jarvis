@@ -6,6 +6,13 @@
   var camsEl = document.getElementById("cams");
   var bigEl = document.getElementById("cam-big");
   var titleEl = document.getElementById("cam-title");
+  var fit = document.getElementById("cam-fit");
+  var count = document.getElementById("cam-count");
+  fit.onclick = function () {
+    var fitted = camsEl.classList.toggle("fit");
+    fit.setAttribute("aria-pressed", String(fitted));
+    fit.textContent = fitted ? "Fill views" : "⛶  Fit views";
+  };
   var GRID_MS = 3000; // pause between pictures in the grid
   var BIG_MS = 1200; // ...and when one is big
   var RELOAD_MS = 60 * 60 * 1000; // a page left open all day starts afresh every hour, which frees whatever the browser kept
@@ -28,12 +35,14 @@
   }
 
   function showGrid(list) {
+    count.textContent = list.length + " views";
     camsEl.innerHTML = "";
     list.forEach(function (cam) {
       var tile = Home.el("button", "cam");
       tile.type = "button";
       var img = Home.el("img", "cam-img");
-      img.alt = cam.name;
+      img.alt = "";
+      tile.setAttribute("aria-label", "Enlarge " + cam.name);
       tile.appendChild(img);
       tile.appendChild(Home.el("span", "cam-name", cam.name));
       tile.addEventListener("click", function () { showBig(cam); });
@@ -45,7 +54,7 @@
   var stopBig = null;
   function showBig(cam) {
     open = cam;
-    camsEl.hidden = true;
+    fit.hidden = count.hidden = camsEl.hidden = true;
     bigEl.hidden = false;
     titleEl.textContent = cam.name;
     bigEl.innerHTML = "";
@@ -62,7 +71,7 @@
     if (stopBig) stopBig();
     open = null;
     bigEl.hidden = true;
-    camsEl.hidden = false;
+    fit.hidden = count.hidden = camsEl.hidden = false;
     titleEl.textContent = "Cameras";
   }
 

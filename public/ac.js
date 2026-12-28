@@ -35,7 +35,6 @@
     targetEl.textContent = shown === null ? "--" : fmt(shown) + "°";
     nowEl.textContent = ac.current === null ? " " : "Room " + fmt(ac.current) + "°";
     powerEl.textContent = on ? "Turn off" : "Turn on";
-    powerEl.className = "rk rk-power ac-power" + (on ? "" : " off");
 
     // Turn-off timer. Home Assistant runs it (any length); the page only starts, shows and cancels it.
     var ends = ac.timerEndsAt ? Date.parse(ac.timerEndsAt) : NaN;
@@ -70,8 +69,7 @@
       mark(b, z.on === true);
       // A zone's temperature only shows when its sensor has a reading.
       var t = b.querySelector(".ac-zone-temp");
-      t.textContent = z.temp === null ? "" : fmt(z.temp) + "°";
-      t.style.display = z.temp === null ? "none" : "";
+      t.textContent = (z.temp === null ? "" : fmt(z.temp) + "° · ") + (z.on === null ? "Unknown" : z.on ? "On" : "Off");
     });
   }
 

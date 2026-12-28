@@ -19,7 +19,7 @@
     });
   };
   Home.setMsg = function (text, isError) {
-    msgEl.textContent = text || " ";
+    msgEl.textContent = text || "";
     msgEl.className = "msg" + (isError ? " error" : "");
   };
   Home.el = function (tag, className, text) {
@@ -33,6 +33,35 @@
     fn();
     setInterval(function () { if (!document.hidden) fn(); }, ms);
   };
+
+  function tick() {
+    var d = new Date();
+    var h = d.getHours();
+    var m = d.getMinutes();
+    document.getElementById("clock").textContent = (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m;
+    document.getElementById("clock-ap").textContent = h < 12 ? "AM" : "PM";
+    document.getElementById("date").textContent = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    var greet = document.getElementById("greet");
+    if (greet) greet.textContent = h < 5 ? "Up late?" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : h < 21 ? "Good evening" : "Good night";
+  }
+  Home.every(10000, tick);
+  document.addEventListener("visibilitychange", tick);
+
+  var full = document.getElementById("fullscreen");
+  var root = document.documentElement;
+  var enter = root.requestFullscreen || root.webkitRequestFullscreen;
+  var exit = document.exitFullscreen || document.webkitExitFullscreen;
+  function expanded() { return document.fullscreenElement || document.webkitFullscreenElement; }
+  function syncFull() { full.setAttribute("aria-label", expanded() ? "Exit full screen" : "Full screen"); }
+  if (enter && exit) {
+    full.hidden = false;
+    full.onclick = function () {
+      var result = expanded() ? exit.call(document) : enter.call(root);
+      if (result) result.catch(function () { Home.setMsg("Full screen unavailable.", true); });
+    };
+    document.addEventListener("fullscreenchange", syncFull);
+    document.addEventListener("webkitfullscreenchange", syncFull);
+  }
 
   // ---- icons
   var BULB =
@@ -62,7 +91,7 @@
   /** `reload` is called after a tap, to read the real state. Returns { paint(lights) }. */
   Home.lightGrid = function (container, reload) {
     var built = false;
-    var pending = {}; // id -> true while we wait for Home Assistant
+    var pending = {}; // id -> true in flight, "sent" until the next refresh
 
     function build(lights) {
       container.innerHTML = "";
@@ -77,6 +106,13 @@
       });
       built = true;
     }
+    function updateCount() {
+      var count = container.querySelectorAll('[data-state="on"]').length;
+      document.getElementById("light-count").textContent = count + " on";
+      var off = document.getElementById("all-off");
+      if (off) off.disabled = !count || Object.keys(pending).length > 0;
+    }
+    var refreshTimer;
     function toggle(id) {
       var btn = container.querySelector('[data-id="' + id + '"]');
       if (!btn || pending[id]) return;
@@ -87,16 +123,34 @@
       pending[id] = true;
       btn.className = "light pending";
       btn.setAttribute("data-state", on ? "on" : "off");
+      btn.setAttribute("aria-pressed", String(on));
       btn.querySelector(".light-state").textContent = on ? "On" : "Off";
+      updateCount();
       Home.api("POST", "/api/lights/" + id, { on: on }).then(function (r) {
         Home.setMsg(r.json.ok ? "" : (r.json.error || "That didn't work."), !r.json.ok);
       }).catch(function () {
         Home.setMsg("Can't reach Jarvis.", true);
       }).then(function () {
-        setTimeout(function () { pending[id] = false; btn.className = "light"; reload(); }, 700);
+        // One state refresh after a batch of All off commands.
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(function () {
+          Object.keys(pending).forEach(function (key) {
+            if (pending[key] === "sent") {
+              delete pending[key];
+              container.querySelector('[data-id="' + key + '"]').className = "light";
+            }
+          });
+          reload();
+        }, 700);
+        pending[id] = "sent";
       });
     }
     return {
+      allOff: function () {
+        Array.prototype.forEach.call(container.querySelectorAll('[data-state="on"]'), function (btn) {
+          toggle(btn.getAttribute("data-id"));
+        });
+      },
       paint: function (lights) {
         if (!built) build(lights);
         lights.forEach(function (l) {
@@ -106,6 +160,7 @@
           btn.setAttribute("aria-pressed", l.state === "on" ? "true" : "false");
           btn.querySelector(".light-state").textContent = LABEL[l.state] || l.state;
         });
+        updateCount();
       },
     };
   };

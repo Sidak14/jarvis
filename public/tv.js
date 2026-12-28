@@ -6,6 +6,7 @@
   var statusEl = document.getElementById("tv-status");
   var sourcesEl = document.getElementById("tv-sources");
   var volumeEl = document.getElementById("tv-volume");
+  var powerEl = document.querySelector('[data-key="power"]');
   var shownSources = "";
 
   function paint(tv) {
@@ -13,6 +14,7 @@
     if (tv.state === "on" && tv.source) parts.push(tv.source);
     if (tv.state === "on" && tv.muted) parts.push("Muted");
     statusEl.textContent = parts.join(" · ");
+    powerEl.textContent = tv.state === "on" ? "Turn off" : tv.state === "off" ? "Turn on" : "Power";
     statusEl.className = "tv-status" + (tv.state === "on" ? " on" : "");
     volumeEl.textContent = tv.volume === null ? "Volume" : "Volume " + tv.volume;
 

@@ -381,7 +381,9 @@ describe("home screen routes", () => {
   it("the page is an empty frame: no code, no light names, never cached or framed", async () => {
     const res = await make().app.request("/", { headers: IN });
     const html = await res.text();
-    assert.doesNotMatch(html, /Enter code/);
+    assert.doesNotMatch(html, /Enter code|Next 7 days/);
+    assert.match(html, /id="garage-btn"/);
+    assert.match(html, /id="light-count"/);
     // "Garage" is also the garage door card's title, so it is the one name that may appear.
     for (const l of LIGHTS.filter((l) => l.name !== "Garage")) assert.ok(!html.includes(l.name), `${l.name} is in the page`);
     assert.equal(res.headers.get("cache-control"), "no-store");
@@ -391,7 +393,7 @@ describe("home screen routes", () => {
 
   it("serves its own css and js, and nothing else from /public", async () => {
     const { app } = make();
-    for (const f of ["fridge.css", "home.js", "home-common.js"]) assert.equal((await app.request(`/assets/${f}`, { headers: IN })).status, 200, f);
+    for (const f of ["fridge.css", "home.js", "home-common.js", "sky.js"]) assert.equal((await app.request(`/assets/${f}`, { headers: IN })).status, 200, f);
     assert.equal((await app.request("/assets/dashboard.css", { headers: IN })).status, 404);
     assert.equal((await app.request("/assets/../package.json", { headers: IN })).status, 404);
   });
@@ -473,9 +475,12 @@ describe("home screen routes", () => {
 
   it("each page is served, with the tabs, and a stranger can't see any of them", async () => {
     const { app } = make();
-    for (const [path, word] of [["/lights", "All lights"], ["/tv", "Power"], ["/ac", "Turn off after"], ["/cameras", "Cameras"]] as const) {
+    for (const [path, word] of [["/lights", "All lights"], ["/tv", "Power"], ["/ac", "Turn off after"], ["/cameras", "Cameras"], ["/print", "Print"], ["/vacuum", "Vacuums"]] as const) {
       const html = await (await app.request(path, { headers: IN })).text();
       assert.ok(html.includes(word), path);
+      assert.match(html, /src="\/dashboard\/assets\/sky.js/);
+      assert.match(html, /id="sky-range"/);
+      assert.equal(html.match(/data-scene=/g)?.length, 6);
       assert.ok(html.includes('href="/dashboard/tv"') && html.includes('href="/dashboard/cameras"') && html.includes('href="/dashboard/lights"'), `${path} has the tabs`);
       assert.equal((await app.request(path, { headers: { host: HOST, "cf-connecting-ip": "198.51.100.1" } })).status, 403);
     }

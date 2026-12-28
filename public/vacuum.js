@@ -42,14 +42,14 @@
     c.status = Home.el("span", "tv-status", " ");
     head.appendChild(c.status);
     el.appendChild(head);
-    c.line = Home.el("p", "vac-line", " ");
-    el.appendChild(c.line);
-    c.tanks = Home.el("p", "vac-line vac-tanks", " ");
-    el.appendChild(c.tanks);
     c.map = Home.el("img", "vac-map");
     c.map.alt = v.name + " map";
     c.map.hidden = true;
     el.appendChild(c.map);
+    c.line = Home.el("p", "vac-line", " ");
+    el.appendChild(c.line);
+    c.tanks = Home.el("p", "vac-line vac-tanks", " ");
+    el.appendChild(c.tanks);
 
     var main = row();
     main.appendChild(button("Start", "vac-go", function () { send(v.id, { action: "start" }); }));
@@ -66,7 +66,7 @@
     el.appendChild(label("Rooms"));
     c.rooms = Home.el("div", "vac-rooms");
     el.appendChild(c.rooms);
-    c.cleanBtn = button("Pick rooms to clean", "rk-go vac-clean", function () {
+    c.cleanBtn = button("Pick rooms to clean", "primary vac-clean", function () {
       var ids = Object.keys(c.picked).map(Number);
       if (!ids.length) return;
       send(v.id, { rooms: ids, repeat: 1 }).then(function (ok) { if (ok) { c.picked = {}; c.key = ""; } });
@@ -182,23 +182,37 @@
       paintRooms(v, c);
       paintExtra(v, c);
     });
-    // The joystick drives one robot at a time.
-    if (!driveId && list.length) driveId = list[0].id;
-    var dk = list.map(function (v) { return v.id; }).join("|") + driveId;
+    // Keep the map and joystick on the same robot, without repainting stale polled data on a switch.
+    var dk = list.map(function (v) { return v.id; }).join("|");
     if (driveRobots.getAttribute("data-k") !== dk) {
       driveRobots.setAttribute("data-k", dk);
       driveRobots.innerHTML = "";
       list.forEach(function (v) {
-        driveRobots.appendChild(button(v.name, "ac-opt" + (v.id === driveId ? " current" : ""), function () {
-          if (driving) send(driveId, { drive: "end" }, false);
-          driving = false;
-          driveId = v.id;
-          driveRobots.setAttribute("data-k", "");
-          paint(list);
-          paintDrive();
-        }));
+        var b = button(v.name, "ac-opt", function () { selectRobot(v.id); });
+        b.setAttribute("data-robot", v.id);
+        driveRobots.appendChild(b);
       });
+      selectRobot(list.some(function (v) { return v.id === driveId; }) ? driveId : list.length ? list[0].id : null);
     }
+  }
+
+  function selectRobot(id) {
+    if (driveId !== id) {
+      release();
+      if (driving) send(driveId, { drive: "end" }, false);
+      driving = false;
+      driveId = id;
+      paintDrive();
+    }
+    Object.keys(cards).forEach(function (key) { cards[key].el.hidden = key !== id; });
+    var name = document.getElementById("drive-name");
+    name.textContent = "";
+    Array.prototype.forEach.call(driveRobots.children, function (b) {
+      var selected = b.getAttribute("data-robot") === id;
+      b.classList.toggle("current", selected);
+      b.setAttribute("aria-pressed", String(selected));
+      if (selected) name.textContent = b.textContent;
+    });
   }
 
   function paintDrive() {

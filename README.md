@@ -380,9 +380,11 @@ thumbnails and `timeline.json` (not the full-size photos: `npm run timeline:buil
 
 ## Home screen (Samsung Family Hub): `/dashboard`
 
-One page for the kitchen fridge, 1080x1920 portrait (it scales to other screens): the **next 7 days** (times you are busy, from
-Google Calendar, never the event names), **where people are** (you, from the location webhook), the **lights**, and the
-**garage door**. Dark theme, plain old-browser-friendly HTML/CSS/JS (`public/fridge.css`, `public/home*.js`, `public/lights.js`, `tv.js`, `cameras.js`, `src/fridge/`).
+The kitchen dashboard fits the fridge (1080×1920 portrait), the 800×480 hub and phones.
+Home shows family locations, the garage door and light shortcuts. The lighting button opens a preview of today's
+sky and five fixed scenes. Auto estimates the sun and moon locally using Sydney for the Sydney time zone and an
+approximate 12-hour day elsewhere. On secure connections, you can opt into device location. The browser stores
+the selected mode and coordinates rounded to 0.1° locally. Reset clears the saved location.
 It is linked from the main page's nav ("Dashboard"). `/fridge` redirects to it.
 
 - **No code. Who may open it** (`src/fridge/access.ts`): (1) this Mac, (2) any device on the **home network** that connects

@@ -3,6 +3,7 @@
   "use strict";
   var fileInput = document.getElementById("pr-file");
   var nameEl = document.getElementById("pr-name");
+  var chooseLabel = nameEl.textContent;
   var countEl = document.getElementById("pr-count");
   var printBtn = document.getElementById("pr-print");
   var scanBtn = document.getElementById("pr-scan");
@@ -17,6 +18,7 @@
     scanBtn.disabled = busy;
     each("[data-group]", function (b) {
       var on = choice[b.getAttribute("data-group")] === b.getAttribute("data-value");
+      b.setAttribute("aria-pressed", String(on));
       b.className = b.className.replace(/ current/g, "") + (on ? " current" : "");
     });
   }
@@ -26,7 +28,7 @@
   document.getElementById("pr-choose").addEventListener("click", function () { fileInput.click(); });
   fileInput.addEventListener("change", function () {
     var f = fileInput.files && fileInput.files[0];
-    nameEl.textContent = f ? f.name + " (" + Math.max(1, Math.round(f.size / 1024)) + " KB)" : "No file chosen";
+    nameEl.textContent = f ? f.name + " (" + Math.max(1, Math.round(f.size / 1024)) + " KB)" : chooseLabel;
     refresh();
   });
   document.getElementById("pr-less").addEventListener("click", function () { copies = Math.max(1, copies - 1); refresh(); });
@@ -48,6 +50,9 @@
   printBtn.addEventListener("click", function () {
     var f = fileInput.files && fileInput.files[0];
     if (!f || busy) return;
+    var color = { auto: "Auto colour", mono: "Black & white", color: "Colour" }[choice.color];
+    var sides = choice.sides === "double" ? "Double-sided" : "Single-sided";
+    if (!window.confirm("Print " + copies + (copies === 1 ? " copy" : " copies") + "?\n" + color + " · " + sides + "\n" + f.name)) return;
     var form = new FormData();
     form.append("file", f, f.name);
     form.append("copies", String(copies));
@@ -56,7 +61,7 @@
     busy = true; refresh(); Home.setMsg("Adding to the queue…");
     post("/api/print", form, true).then(function (r) {
       // Queued: the file is cleared, so another can be chosen while this one prints. The queue below shows how it is going.
-      if (r.json.ok) { fileInput.value = ""; nameEl.textContent = "No file chosen"; copies = 1; }
+      if (r.json.ok) { fileInput.value = ""; nameEl.textContent = chooseLabel; copies = 1; }
       done(r); loadQueue();
     }, failed);
   });
