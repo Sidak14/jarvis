@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { dayKey } from "../../telegram/time";
 import { dateTime, monthKeyOf } from "../format";
 import type { ExpenseRowVM, ExpenseSource, SheetStatus } from "./types";
 
@@ -80,6 +81,8 @@ export interface ExpensesVM {
   };
   rows: ExpenseRowVM[];
   hiddenTests: number;
+  /** Daily AUD spending before filters, using exactly the rows included in the total. */
+  daily: { date: string; cents: number; count: number }[];
   categories: string[];
   notes: { kind: "warn" | "error"; text: string }[];
 }
@@ -100,6 +103,13 @@ export function buildExpenses(db: Database.Database, filter: ExpenseFilter, now:
   // Totals: money actually spent. Duplicates (merged with a tap) and unreadable rows are not spend; AUD only.
   const counted = real.filter(({ vm }) => vm.sheetStatus !== "duplicate" && vm.sheetStatus !== "unreadable" && vm.amountCents !== null);
   const aud = counted.filter(({ vm }) => vm.currency === "AUD");
+  const today = dayKey(now);
+  const end = month === today.slice(0, 7) ? Number(today.slice(8)) : new Date(Date.UTC(+month.slice(0,4), +month.slice(5), 0)).getUTCDate();
+  const daily = Array.from({ length: end }, (_, i) => ({ date: month + "-" + String(i + 1).padStart(2, "0"), cents: 0, count: 0 }));
+  for (const { vm } of aud) {
+    const day = daily[Number(dayKey(vm.purchasedAt).slice(8)) - 1];
+    if (day) { day.cents += vm.amountCents ?? 0; day.count++; }
+  }
   const byCat = new Map<string, number>();
   for (const { vm } of aud) byCat.set(vm.category ?? "Uncategorised", (byCat.get(vm.category ?? "Uncategorised") ?? 0) + (vm.amountCents ?? 0));
 
@@ -129,6 +139,7 @@ export function buildExpenses(db: Database.Database, filter: ExpenseFilter, now:
 
   return {
     month,
+    daily,
     months,
     prevMonth: idx >= 0 && idx < months.length - 1 ? months[idx + 1] : null,
     nextMonth: idx > 0 ? months[idx - 1] : null,

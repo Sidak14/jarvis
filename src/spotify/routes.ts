@@ -73,6 +73,6 @@ spotifyRoutes.post("/run", dashboardAccess, async (c) => {
 // The page itself is built in src/ui (view-model + template); this route only reads the query string.
 spotifyRoutes.get("/", dashboardAccess, (c) => {
   const ctx = liveContext();
-  const vm = buildSpotify(ctx, Number(c.req.query("run")));
-  return c.html(appendToPage(spotifyPage(vm, ctx.now, { busy: c.req.query("notice") === "busy" }), SettingsPanel({ group: "spotify", back: "/spotify", flash: flashFrom(c.req.query()) })));
+  const vm = buildSpotify(ctx, Number(c.req.query("run")), c.req.query());
+  return c.html(appendToPage(spotifyPage(vm, ctx.now, { busy: c.req.query("notice") === "busy", showRun: !!c.req.query("run") }), SettingsPanel({ group: "spotify", back: "/spotify", flash: flashFrom(c.req.query()) })));
 });

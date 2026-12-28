@@ -72,7 +72,7 @@ export function jobsPage(opts: { jobs: JobVM[]; runs: RunVM[]; hiddenNoisy: numb
       : h`<a class="btn btn-quiet" href="/jobs?all=1#history">Show all (${opts.hiddenNoisy} routine runs hidden)</a>`;
 
   const body = h`${banner}
-${Section("Jobs", jobTable(active, now, "Scheduled jobs"), active.length)}
+${Section("Scheduled jobs", jobTable(active, now, "Scheduled jobs"), active.length)}
 ${retired.length ? h`<details class="fold"><summary>Retired jobs (${retired.length})</summary><p class="note">These are in the database but this server no longer schedules them (the job was renamed or removed), so they are not checked for being overdue.</p>${jobTable(retired, now, "Retired jobs", true)}</details>` : ""}
 <div id="history">${Section("Run history", h`<div class="row-actions">${toggle}</div>${runTable(opts.runs, now, caption)}`)}</div>`;
   return PageLayout({ title: "Jobs", active: "jobs", body, now });

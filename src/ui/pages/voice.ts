@@ -49,6 +49,8 @@ export function voicePage(vm: VoiceVM, now: Date): string {
   const tiles = TileRow([
     StatTile({ label: "Spend this month", value: usd(vm.spentUsd), sub: `of ${usd(vm.capUsd, 0)} limit`, state: vm.level === "capped" ? "error" : vm.level === "warn" ? "warn" : "ok" }),
     StatTile({ label: "Calls this month", value: String(vm.callsThisMonth), sub: `${vm.inboundThisMonth} in · ${vm.outboundThisMonth} out` }),
+  ]);
+  const details = TileRow([
     StatTile({ label: "Last call", value: vm.lastCall ? RelativeTime(vm.lastCall.at, now) : "none yet", sub: vm.lastCall ? `${vm.lastCall.direction === "inbound" ? "you called" : "Jarvis called"} · ${vm.lastCall.result}` : undefined }),
     StatTile({ label: "Tool calls", value: String(vm.toolCalls), sub: vm.toolFailures ? `${vm.toolFailures} failed` : "none failed", state: vm.toolFailures ? "warn" : "ok" }),
     StatTile({ label: "Home Assistant writes", value: f.writesLive ? StatusPill("live") : StatusPill("dry"), sub: f.writesLive ? "voice can change things" : "says what it would do" }),
@@ -67,8 +69,9 @@ export function voicePage(vm: VoiceVM, now: Date): string {
 ${tiles}
 ${Section("Spend against the monthly limit", h`${Progress(Math.min(100, Math.round(vm.fraction * 100)), 100, `${Math.round(vm.fraction * 100)}% of the monthly limit`)}<p class="note">Cost is what Vapi reports for each call. Twilio's own charges are billed by Twilio and are not included.</p>`)}
 ${Section("Alerts", alerts)}
+${Section("Recent calls", table(vm.calls, now), vm.calls.length)}
+<details class="fold"><summary>Tools and setup</summary><div class="stack">${details}
 ${Section("Tools used this month", toolsBody)}
-${Section("Calls", table(vm.calls, now), vm.calls.length)}
-${Card({ title: "How it is set up", body: Facts([{ label: "Kept per call", value: "a one-line summary, the cost and how it ended. No transcript, no recording." }, { label: "Who can call", value: "only your own number; anyone else is turned away" }, { label: "Switch it off", value: "VOICE_ENABLED=false in .env, then restart" }]) })}`;
+${Card({ title: "How it is set up", body: Facts([{ label: "Kept per call", value: "a one-line summary, the cost and how it ended. No transcript, no recording." }, { label: "Who can call", value: "only your own number; anyone else is turned away" }, { label: "Switch it off", value: "VOICE_ENABLED=false in .env, then restart" }]) })}</div></details>`;
   return PageLayout({ title: "Calls", active: "calls", body, now, subtitle: "Phone calls with Jarvis (Vapi + Twilio)" });
 }

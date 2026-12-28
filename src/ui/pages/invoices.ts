@@ -50,7 +50,7 @@ export function invoicesPage(vm: GmailVM, now: Date, opts: { busy?: boolean } = 
     { value: "not_invoice", label: "Not invoice" },
     { value: "error", label: "Error" },
   ];
-  const tabs = h`<div class="row-actions" role="group" aria-label="Filter by result">${filters.map((f) => h`<a class="btn ${(vm.filter ?? "") === f.value ? "" : "btn-quiet"}" href="/gmail${f.value ? `?result=${f.value}` : ""}"${raw((vm.filter ?? "") === f.value ? ` aria-current="true"` : "")}>${f.label}</a>`)}</div>`;
+  const tabs = h`<div class="row-actions inbox-filters" role="group" aria-label="Filter by result">${filters.map((f) => h`<a class="btn ${(vm.filter ?? "") === f.value ? "" : "btn-quiet"}" href="/gmail${f.value ? `?result=${f.value}` : ""}"${raw((vm.filter ?? "") === f.value ? ` aria-current="true"` : "")}>${f.label}</a>`)}</div>`;
 
   const table = DataTable({
     caption: "Processed emails",
@@ -83,11 +83,11 @@ export function invoicesPage(vm: GmailVM, now: Date, opts: { busy?: boolean } = 
     : Card({ id: "output", title: "Output", body: EmptyState("No runs yet", 'Press "Run now".') });
 
   const body = h`${notes}
-${tiles}
-<div class="split">${compare}${aiCard}</div>
-<form class="row-actions" method="post" action="/gmail/run"><button class="btn" type="submit">Run now</button></form>
-${run}
-${Section("Processed emails", h`${tabs}${table}`, vm.emails.length)}`;
+<form class="row-actions" method="post" action="/gmail/run">${connection}${vm.dryRun ? StatusPill("dry") : StatusPill("live")}<button class="btn" type="submit">Run now</button></form>
+<details class="fold"${vm.connected ? "" : " open"}><summary>Sync details</summary><div class="stack">${tiles}
+<div class="split">${compare}${aiCard}</div></div></details>
+${Section("Processed emails", h`${tabs}${table}`, vm.emails.length)}
+${run}`;
   return PageLayout({ title: "Invoices", active: "invoices", body, now });
 }
 

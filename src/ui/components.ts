@@ -162,12 +162,47 @@ const NAV: { key: NavKey; label: string; href: string }[] = [
 ];
 
 /** Bump when dashboard.css / dashboard.js change, so browsers fetch the new files. */
-export const ASSET_VERSION = "5";
+export const ASSET_VERSION = "6";
+
+const glyphs = {
+  overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  expenses: "M20 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h16v12H5a2 2 0 0 1-2-2V6m18 6h-5a2 2 0 0 0 0 4h5",
+  plans: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15l3 3 5-5",
+  calendar: "M3 5h18v16H3zM8 3v4m8-4v4M3 10h18M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1",
+  spotify: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M6 9q6-2 12 1M7 12q5-1.5 10 1M8 15q4-1 8 1",
+  invoices: "M3 5h18v14H3zM3 6l9 7 9-7",
+  jobs: "M3 12h4l3-8 4 16 3-8h4",
+  calls: "M4 3h4l2 5-3 2q2 5 7 7l2-3 5 2v4q0 2-5 1Q4 18 3 6q0-3 1-3",
+  home: "M2 11l10-9 10 9M5 9v12h5v-7h4v7h5V9",
+  timeline: "M4 4v16m4-14h12M8 12h8m-8 6h12",
+  dashboard: "M3 4h18v13H3zM8 21h8m-4-4v4",
+  more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
+  filter: "M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zm6 10h4v4h-4z",
+  arrow: "M5 12h14m-6-6 6 6-6 6",
+  chevron: "M9 6l6 6-6 6",
+  plus: "M5 12h14M12 5v14",
+  receipt: "M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2zM9 9h6m-6 4h4",
+  card: "M2 5h20v14H2zM2 10h20M6 15h3",
+  shop: "M4 8h16l1 13H3zM9 10V6a3 3 0 0 1 6 0v4",
+  refresh: "M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6m6 5A8 8 0 0 1 6 18l-2-3m0 6v-6h6",
+  theme: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 3v18M9 4v16M6 6v12",
+  gym: "M3 8v8m3-11v14M1 12h22M18 5v14m3-11v8",
+  telegram: "M2 11l20-8-4 18-7-6 6-7-9 6z",
+  beeper: "M4 4h16v13H9l-5 4zM8 9h8m-8 4h5",
+  ai: "M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9m9-1v6m-3-3h6",
+  upRight: "M6 18 18 6M7 6h11v11",
+};
+export function Icon(name: keyof typeof glyphs): Html {
+  return h`<svg class="icon icon-${name}" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === "more" ? 4 : 1.75}" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${glyphs[name]}"/></svg>`;
+}
 
 export function PageLayout(opts: { title: string; active: NavKey | null; body: Html; now: Date; subtitle?: string; bare?: boolean; screen?: boolean }): string {
-  const nav = NAV.map((n) => h`<a href="${n.href}"${raw(opts.active === n.key ? ` aria-current="page"` : "")}>${n.label}</a>`);
-  // This computer's screen (/screen redirects to its own Cloudflare Access hostname), in a new tab.
-  if (opts.screen ?? Boolean(config.SCREEN_URL)) nav.push(h`<a href="/screen" target="_blank" rel="noopener noreferrer">Server screen</a>`);
+  const links = NAV.map((n) => h`<span class="nav-item">${Icon(n.key)}<a href="${n.href}"${raw(opts.active === n.key ? ` aria-current="page"` : "")}>${n.label}</a></span>`);
+  const screen = (opts.screen ?? Boolean(config.SCREEN_URL))
+    ? h`<span class="nav-item">${Icon("dashboard")}<a href="/screen" target="_blank" rel="noopener noreferrer">Server screen</a></span>` : "";
+  const date = opts.now.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: "Australia/Sydney" });
+  const brand = h`<a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 32 32" width="31" height="31">${Array.from({length: 12}, (_,i) => h`<rect x="14.4" y="1" width="3.2" height="${i%2 ? 10 : 13}" rx="1.6" transform="rotate(${i*30} 16 16)" fill="currentColor"/>`)}</svg>Jarvis</a>`;
   return h`<!doctype html>
 <html lang="en-AU"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -176,15 +211,25 @@ export function PageLayout(opts: { title: string; active: NavKey | null; body: H
 <title>${opts.title} · Jarvis</title>
 <link rel="stylesheet" href="/assets/dashboard.css?v=${ASSET_VERSION}">
 <script src="/assets/dashboard.js?v=${ASSET_VERSION}" defer></script>
-</head><body>
+</head><body data-page="${opts.active ?? "notice"}">
 <a class="skip" href="#main">Skip to content</a>
 <header class="topbar"><div class="topbar-in">
-  <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">J</span>Jarvis</a>
-  <nav class="nav" aria-label="Main">${nav}</nav>
-  <label class="auto"><input type="checkbox" id="auto-refresh"> <span>Auto-refresh</span></label>
+  ${brand}
+  <div class="tools">
+    <label class="auto" title="Auto-refresh every minute"><input type="checkbox" id="auto-refresh" aria-label="Auto-refresh every minute">${Icon("refresh")}<span>Auto-refresh</span></label>
+    <button class="appearance" type="button" aria-label="Light mode" aria-pressed="false" title="Toggle light mode">${Icon("theme")}</button>
+  </div>
 </div></header>
+<nav class="nav" aria-label="Main">
+  ${links.slice(0,4)}
+  <details class="more-nav">
+    <summary>${Icon("more")}More</summary>
+    <div class="more-links"><strong>Manage</strong>${links.slice(4,8)}<strong>Shortcuts</strong>${links.slice(8)}${screen}</div>
+  </details>
+</nav>
 <main id="main" class="page">
-${opts.bare ? "" : h`<div class="page-head"><h1>${opts.title}</h1>${opts.subtitle ? h`<p class="muted">${opts.subtitle}</p>` : ""}<p class="stamp muted">Updated <time class="rel" datetime="${opts.now.toISOString()}" title="${dateTimeFull(opts.now)}">just now</time> · Sydney time</p></div>`}
+${opts.bare ? "" : h`<div class="page-head"><div><h1>${opts.title}</h1>${opts.subtitle ? h`<p class="muted">${opts.subtitle}</p>` : ""}</div><p class="stamp muted" title="Sydney time · Updated ${dateTimeFull(opts.now)}">${date}</p></div>`}
 ${opts.body}
+<footer class="updated muted">Updated <time class="rel" datetime="${opts.now.toISOString()}" title="${dateTimeFull(opts.now)}">just now</time> · Sydney time</footer>
 </main></body></html>`.value;
 }

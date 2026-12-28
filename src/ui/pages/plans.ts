@@ -16,9 +16,9 @@ function planCard(p: PlanVM, now: Date, note?: Html): Html {
   return h`<article class="plan">
 ${chip}
 <div class="plan-main">
-  <p class="plan-title"><span class="muted mono">${p.id}</span> ${p.title}</p>
+  <p class="plan-title">${p.title}</p>
   <p class="plan-meta">${p.when}${p.where ? (p.mapUrl ? h` · <a href="${p.mapUrl}" target="_blank" rel="noreferrer noopener">${p.where} (map)</a>` : h` · ${p.where}`) : ""}</p>
-  <p class="plan-meta">Chat: ${p.chat}</p>
+  <p class="plan-meta">Chat: ${p.chat} · <span class="mono">${p.id}</span></p>
   <div class="plan-pills">${stancePill(p.myStance)}${statusPill(p.planStatus)}${p.clash ? StatusPill("error", "Calendar clash") : ""}${p.onCalendar && !p.clash ? StatusPill("ok", "Calendar-ready") : ""}</div>
   ${p.why.length ? h`<p class="plan-why">${p.why.join(" · ")}</p>` : ""}
   ${note ?? ""}
@@ -88,11 +88,11 @@ export function plansPage(vm: PlansVM, now: Date, flash: PlaceFlash = {}): strin
   });
 
   const body = h`${s.runError ? Banner("warn", "The last plans run had a problem", [{ text: s.runError }]) : ""}
-${strip}
 ${Section("Needs my attention", list(vm.needs, now, "Nothing needs a reply."), vm.needs.length)}
 ${Section("Clashes", list(vm.clashes, now, "No clashes with your calendar.", (p) => h`<p class="plan-why">Reply /addanyway ${p.id} on Telegram to add it anyway.</p>`), vm.clashes.length)}
 ${Section("Upcoming, I'm going", list(vm.upcoming, now, "Nothing coming up yet.", (p) => (p.onCalendar ? undefined : h`<p class="plan-why">Not on the calendar yet: needs confirmed, an exact day and time.</p>`)), vm.upcoming.length)}
 ${Section("Proposed / waiting", list(vm.proposed, now, "No open proposals."), vm.proposed.length)}
+<details class="fold"${s.beeper.error || !s.calendarConnected ? " open" : ""}><summary>Sync details</summary>${strip}</details>
 ${Section("Saved places", placesBlock(vm, flash), vm.places.length)}
 <details class="fold"><summary>Past, cancelled or declined (${vm.past.length})</summary><div class="stack">${list(vm.past, now, "Nothing here yet.")}</div></details>
 ${vm.showWould ? Section("Dry run: what Jarvis would do", would) : ""}`;

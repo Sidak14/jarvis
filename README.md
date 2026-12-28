@@ -349,6 +349,7 @@ Six pages behind Cloudflare Access, sharing one nav: **Overview** `/`, **Expense
 `public/dashboard.js` (sorting, expandable rows, instant filters, live "x min ago", optional 60s auto-refresh). No build
 step, no framework, no external fonts, scripts or analytics. Times are Australia/Sydney everywhere.
 
+- **Mobile preview** — Run `npm run build && node tools/preview-dashboard.cjs` and visit [phone width](http://localhost:4179/phone) or [full width](http://localhost:4179/). The preview uses in-memory sample data, disables writes and stays on loopback. Spotify searches tracked songs by title or artist, with 12 results per page.
 - **Where things live (`src/ui`):** `vm/*` builds plain-data view-models (`ModuleStatus`, `OverviewVM`, `ExpenseRowVM`, `JobVM`,
   `PlanVM`...) from the database, with no HTML, so they are unit-tested. `pages/*` turns a view-model into HTML using
   `components.ts` (PageLayout, StatusPill, StatTile, Card, DataTable, RelativeTime, Money, EmptyState, Banner). `format.ts` is the

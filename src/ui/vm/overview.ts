@@ -272,7 +272,16 @@ export function jobIssues(jobs: JobVM[]): Issue[] {
   return out;
 }
 
-export function buildOverview(ctx: UiContext): OverviewVM & { jobs: JobVM[]; ai: ReturnType<typeof buildAiUsage> } {
+export interface Overview extends OverviewVM {
+  jobs: JobVM[];
+  ai: ReturnType<typeof buildAiUsage>;
+  daily: ExpensesVM["daily"];
+  recent: ExpensesVM["rows"];
+  tracks: SpotifyVM["tracks"];
+  upcoming: PlansVM["upcoming"];
+}
+
+export function buildOverview(ctx: UiContext): Overview {
   const { db, now } = ctx;
   const jobs = buildJobs(db, ctx.registered, now);
   const parts: Parts = {
@@ -302,6 +311,12 @@ export function buildOverview(ctx: UiContext): OverviewVM & { jobs: JobVM[]; ai:
     { label: "AI spend this month", value: usd(ai.spendUsd), sub: `of ${usd(ai.capUsd, 0)} · ${ai.callsToday} calls today`, state: ai.fraction >= 1 ? "error" : ai.fraction >= AI_WARN_FRACTION ? "warn" : "ok", href: "/#ai" },
     { label: "Jobs failing or overdue", value: String(jobProblems), sub: jobProblems ? "see the Jobs page" : "all on schedule", state: jobProblems ? "warn" : "ok", href: "/jobs" },
   ];
-  return { health, tiles, modules, jobs, ai };
+  return {
+    health, tiles, modules, jobs, ai,
+    daily: parts.expenses.daily,
+    recent: parts.expenses.rows.filter(r => r.sheetStatus !== "duplicate").slice(0, 6),
+    tracks: parts.spotify.tracks.slice(0, 6),
+    upcoming: parts.plans.upcoming,
+  };
 }
 
