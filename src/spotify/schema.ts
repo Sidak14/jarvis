@@ -23,6 +23,28 @@ export function createSpotifyTables(db: Database.Database): void {
       source     TEXT NOT NULL CHECK (source IN ('jarvis', 'existing'))
     );
 
+    -- What makes two tracks the same song (songs.ts). song_id: the same for every version of a song.
+    CREATE TABLE IF NOT EXISTS track_details (
+      track_id    TEXT PRIMARY KEY,
+      name        TEXT NOT NULL,
+      main_artist TEXT NOT NULL,
+      isrc        TEXT,
+      duration_ms INTEGER,
+      song_id     TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_track_details_song ON track_details (song_id);
+
+    -- Track lookups wait until then (Spotify's rate limit). At most one row.
+    CREATE TABLE IF NOT EXISTS track_lookup_pause (
+      id       INTEGER PRIMARY KEY CHECK (id = 1),
+      until_at TEXT NOT NULL
+    );
+
+    -- Every play with the song it belongs to. A track without details is a song of its own.
+    CREATE VIEW IF NOT EXISTS song_plays AS
+      SELECT h.track_id, h.played_at, h.track_name, h.artists, COALESCE(d.song_id, h.track_id) AS song_id
+        FROM play_history h LEFT JOIN track_details d ON d.track_id = h.track_id;
+
     -- What Spotify last told us about each track (liked or not), for the dashboard.
     CREATE TABLE IF NOT EXISTS track_status (
       track_id   TEXT PRIMARY KEY,

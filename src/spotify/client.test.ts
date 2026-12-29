@@ -53,7 +53,7 @@ describe("Spotify client", () => {
     const { fetchFn, calls } = fakeFetch([
       json({
         items: [
-          { played_at: "2026-11-08T10:00:00.000Z", track: { id: "t1", name: "One", type: "track", artists: [{ name: "A" }, { name: "B" }] } },
+          { played_at: "2026-11-08T10:00:00.000Z", track: { id: "t1", name: "One", type: "track", artists: [{ name: "A" }, { name: "B" }], duration_ms: 1000, external_ids: { isrc: "US1" } } },
           { played_at: "2026-11-08T09:00:00Z", track: { id: null, name: "Local", is_local: true, artists: [] } },
           { played_at: "2026-11-08T08:00:00Z", track: { id: "ep1", name: "Podcast", type: "episode", artists: [] } },
           { played_at: "2026-11-08T07:00:00Z", track: null },
@@ -62,11 +62,19 @@ describe("Spotify client", () => {
     ]);
     const plays = await createSpotifyClient(auth, db, () => {}, fetchFn).recentlyPlayed();
     assert.deepEqual(plays, [
-      { trackId: "t1", playedAt: "2026-11-08T10:00:00.000Z", name: "One", artists: "A, B" },
+      { trackId: "t1", playedAt: "2026-11-08T10:00:00.000Z", name: "One", artists: "A, B", details: { trackId: "t1", name: "One", mainArtist: "A", isrc: "US1", durationMs: 1000 } },
     ]);
     assert.equal(calls[0].url, "https://api.spotify.com/v1/me/player/recently-played?limit=50");
     assert.equal(calls[0].authorization, "Bearer token-1");
     assert.equal(apiCallsToday(db), 1);
+  });
+
+  it("looks up one track, and says so when Spotify no longer has it", async () => {
+    const { fetchFn, calls } = fakeFetch([json({ name: "One", artists: [{ name: "A" }], duration_ms: 5 }), json({}, 404)]);
+    const client = createSpotifyClient(auth, db, () => {}, fetchFn);
+    assert.deepEqual(await client.trackDetails("t1"), { trackId: "t1", name: "One", mainArtist: "A", isrc: null, durationMs: 5 });
+    assert.equal(calls[0].url, "https://api.spotify.com/v1/tracks/t1");
+    assert.equal(await client.trackDetails("gone"), null);
   });
 
   it("checks liked status with comma-separated track URIs", async () => {

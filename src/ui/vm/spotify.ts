@@ -80,28 +80,34 @@ export function buildSpotify(ctx: UiContext, runId?: number, query: TrackQuery =
   const liked = FILTERS.find((value) => value === query.liked) ?? "all";
   let page = /^[1-9]\d{0,8}$/.test(query.page ?? "") ? Number(query.page) : 1;
 
-  // Aggregate before filtering, so a track with renamed metadata keeps all its plays.
+  // Aggregate before filtering, so a song keeps all its plays whatever its versions are called. It is shown as the version
+  // played most, is liked if any version is, and is found by the title of any version.
   // The final ID tie-breaker keeps page boundaries stable even for simultaneous plays.
   const statement = db.prepare(`
     WITH plays AS (
-      SELECT track_id, MAX(played_at) AS last_played, COUNT(*) AS plays_total,
-             SUM(played_at >= @windowStart) AS plays_in_window
-        FROM play_history GROUP BY track_id
-    ), tracks AS (
-      SELECT p.*, m.track_name AS name, m.artists,
-             CASE WHEN l.source = 'jarvis' THEN 'jarvis'
-                  WHEN s.is_liked = 1 THEN 'liked'
-                  WHEN s.is_liked = 0 AND p.plays_in_window >= @threshold THEN 'due'
-                  WHEN s.is_liked = 0 THEN 'not'
-                  ELSE 'unknown' END AS liked
+      SELECT song_id, track_id, MAX(played_at) AS last_played, COUNT(*) AS n, SUM(played_at >= @windowStart) AS in_window
+        FROM song_plays GROUP BY song_id, track_id
+    ), versions AS (
+      SELECT p.*, m.track_name AS name, m.artists, s.is_liked, l.source,
+             ROW_NUMBER() OVER (PARTITION BY p.song_id ORDER BY p.n DESC, p.last_played DESC, p.track_id) AS place
         FROM plays p
         JOIN play_history m ON m.track_id = p.track_id AND m.played_at = p.last_played
         LEFT JOIN track_status s ON s.track_id = p.track_id
         LEFT JOIN likes l ON l.track_id = p.track_id
+    ), songs AS (
+      SELECT MAX(CASE WHEN place = 1 THEN track_id END) AS track_id, MAX(CASE WHEN place = 1 THEN name END) AS name,
+             MAX(CASE WHEN place = 1 THEN artists END) AS artists, group_concat(name || ' ' || artists, char(10)) AS words,
+             MAX(last_played) AS last_played, SUM(n) AS plays_total, SUM(in_window) AS plays_in_window,
+             CASE WHEN MAX(source = 'jarvis') = 1 THEN 'jarvis'
+                  WHEN MAX(is_liked) = 1 THEN 'liked'
+                  WHEN MAX(is_liked) = 0 AND SUM(in_window) >= @threshold THEN 'due'
+                  WHEN MAX(is_liked) = 0 THEN 'not'
+                  ELSE 'unknown' END AS liked
+        FROM versions GROUP BY song_id
     )
-    SELECT *, COUNT(*) OVER () AS total FROM tracks
+    SELECT *, COUNT(*) OVER () AS total FROM songs
      WHERE (@liked = 'all' OR liked = @liked OR (@liked = 'liked' AND liked = 'jarvis'))
-       AND (@q = '' OR instr(lower(name || ' ' || artists), lower(@q)) > 0)
+       AND (@q = '' OR instr(lower(words), lower(@q)) > 0)
      ORDER BY ${ORDERS[sort]}, track_id
      LIMIT @size OFFSET @offset`);
   const read = () => statement.all({ windowStart, threshold, liked, q, size: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }) as TrackRow[];

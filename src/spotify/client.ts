@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import type { SpotifyAuth } from "./auth";
 import { RECENT_LIMIT } from "./settings";
+import type { TrackDetails } from "./songs";
 import { recordApiCall } from "./usage";
 
 const API = "https://api.spotify.com/v1";
@@ -10,14 +11,32 @@ export interface Play {
   playedAt: string; // ISO 8601 UTC
   name: string;
   artists: string;
+  details?: TrackDetails;
 }
 
-/** The three things Jarvis needs from Spotify. Tests swap in a fake one. */
+/** The four things Jarvis needs from Spotify. Tests swap in a fake one. */
 export interface SpotifyClient {
   recentlyPlayed(): Promise<Play[]>;
   areLiked(trackIds: string[]): Promise<boolean[]>;
   like(trackIds: string[]): Promise<void>;
+  /** The recording code and length of one track. null when Spotify no longer has it. */
+  trackDetails(trackId: string): Promise<TrackDetails | null>;
 }
+
+/** Spotify wants us to wait this long before asking for the same kind of thing again. */
+export class RateLimited extends Error {
+  constructor(readonly seconds: number) {
+    super(`Spotify rate limit reached (429). Retry-After: ${seconds || "unknown "}s`);
+  }
+}
+
+interface ApiTrack {
+  name: string;
+  artists: Array<{ name: string }>;
+  duration_ms?: number;
+  external_ids?: { isrc?: string };
+}
+const detailsOf = (trackId: string, t: ApiTrack): TrackDetails => ({ trackId, name: t.name, mainArtist: t.artists[0]?.name ?? "", isrc: t.external_ids?.isrc ?? null, durationMs: t.duration_ms ?? null });
 
 const uri = (trackId: string) => `spotify:track:${trackId}`;
 // Commas separate the URIs, so only encode the URIs themselves.
@@ -44,8 +63,7 @@ export function createSpotifyClient(
       });
       if (res.status === 401 && attempt === 0) continue;
       if (res.status === 429) {
-        const wait = res.headers.get("retry-after") ?? "unknown";
-        throw new Error(`Spotify rate limit reached (429). Retry-After: ${wait}s`);
+        throw new RateLimited(Number(res.headers.get("retry-after")) || 0);
       }
       return res;
     }
@@ -65,13 +83,7 @@ export function createSpotifyClient(
       const json = (await res.json()) as {
         items: Array<{
           played_at: string;
-          track: {
-            id: string | null;
-            name: string;
-            type?: string;
-            is_local?: boolean;
-            artists: Array<{ name: string }>;
-          } | null;
+          track: (ApiTrack & { id: string | null; type?: string; is_local?: boolean }) | null;
         }>;
       };
       const plays: Play[] = [];
@@ -84,9 +96,17 @@ export function createSpotifyClient(
           playedAt: new Date(item.played_at).toISOString(),
           name: t.name,
           artists: t.artists.map((a) => a.name).join(", "),
+          details: detailsOf(t.id, t),
         });
       }
       return plays;
+    },
+
+    async trackDetails(trackId) {
+      const res = await call("GET", `/tracks/${encodeURIComponent(trackId)}`);
+      if (res.status === 404) return null;
+      if (!res.ok) throw await failure("track lookup", res);
+      return detailsOf(trackId, (await res.json()) as ApiTrack);
     },
 
     async areLiked(trackIds) {

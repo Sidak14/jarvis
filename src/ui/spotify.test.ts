@@ -1,3 +1,4 @@
+import { saveDetails } from "../spotify/songs";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
@@ -27,6 +28,21 @@ function play(ctx: UiContext, id: string, name: string, artist: string, hoursAgo
 }
 
 describe("Spotify listening history", () => {
+  it("shows the versions of a song as one, found by either title", () => {
+    const ctx = fixture();
+    play(ctx, "single", "Go Easy", "Dua Lipa", 1);
+    play(ctx, "single", "Go Easy", "Dua Lipa", 2);
+    play(ctx, "album", "Go Easy (from GTAVI: The Album)", "Dua Lipa, Grand Theft Auto VI", 0);
+    saveDetails(ctx.db, [["single", "Go Easy", "US1"], ["album", "Go Easy (from GTAVI: The Album)", "US2"]].map(([trackId, name, isrc]) => ({ trackId, name, isrc, mainArtist: "Dua Lipa", durationMs: 191_500 })));
+    ctx.db.prepare("INSERT INTO likes VALUES ('album', 'x', 'x', 'jarvis')").run();
+    for (const q of ["go easy", "gtavi"]) {
+      const vm = buildSpotify(ctx, undefined, { q });
+      assert.equal(vm.history.total, 1);
+      assert.deepEqual([vm.tracks[0].id, vm.tracks[0].playsTotal, vm.tracks[0].playsInWindow, vm.tracks[0].liked], ["single", 3, 3, "jarvis"]);
+      assert.equal(vm.tracks[0].lastPlayed.getTime(), ctx.now.getTime());
+    }
+  });
+
   it("finds older titles and artists beyond the most recent 50, preserving all plays and the latest metadata", (t) => {
     const ctx = fixture();
     t.after(() => ctx.db.close());

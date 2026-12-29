@@ -16,14 +16,14 @@ export const spotifyRecent = (deps: ToolDeps) =>
     handler: (_args, ctx) => {
       // Just the first artist: a long list of names sounds like a longer list of songs.
       const song = (r: { name: string; artists: string }) => `${quoted(r.name, 50)} by ${quoted(r.artists.split(",")[0], 40).slice(1, -1)}`;
-      const plays = deps.db.prepare(`SELECT MAX(track_name) AS name, MAX(artists) AS artists FROM play_history GROUP BY track_id ORDER BY MAX(played_at) DESC LIMIT 5`).all() as { name: string; artists: string }[];
+      const plays = deps.db.prepare(`SELECT MIN(track_name) AS name, MIN(artists) AS artists FROM song_plays GROUP BY song_id ORDER BY MAX(played_at) DESC LIMIT 5`).all() as { name: string; artists: string }[];
       const likes = deps.db.prepare(`SELECT track_name AS name FROM likes WHERE source = 'jarvis' ORDER BY liked_at DESC LIMIT 5`).all() as { name: string }[];
       const since = new Date(ctx.now.getTime() - settings.num("spotify.window_days") * 86_400_000).toISOString();
       const close = deps.db
         .prepare(
-          `SELECT MAX(track_name) AS name, MAX(artists) AS artists, COUNT(*) AS plays FROM play_history
-            WHERE played_at >= ? AND track_id NOT IN (SELECT track_id FROM likes)
-            GROUP BY track_id HAVING plays >= 2 ORDER BY plays DESC LIMIT 3`,
+          `SELECT MIN(track_name) AS name, MIN(artists) AS artists, COUNT(*) AS plays FROM song_plays
+            WHERE played_at >= ? AND song_id NOT IN (SELECT COALESCE(d.song_id, l.track_id) FROM likes l LEFT JOIN track_details d ON d.track_id = l.track_id)
+            GROUP BY song_id HAVING plays >= 2 ORDER BY plays DESC LIMIT 3`,
         )
         .all(since) as { name: string; artists: string; plays: number }[];
       const needed = settings.num("spotify.play_threshold") + 1;

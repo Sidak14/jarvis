@@ -68,6 +68,10 @@ See `linux/README.md` for how the move from the Mac was done. `launchd/` holds t
 
 Likes any song played more than 4 times in 2 days (`src/spotify/settings.ts`).
 
+- **Versions count as one song** (`src/spotify/songs.ts`): tracks with the same recording code (ISRC), or the same main artist, exact
+  length and title without "(from ...)". Their plays add up, only the most played version is liked, and none is if any already is.
+  New plays bring these details along; tracks played before that are looked up 25 per run (Spotify blocks bigger bursts for most of a
+  day), and a song that turns out to have reached the rule earlier is liked then.
 - `spotify-likes` job runs every 2 hours. Spotify only returns the last 50 plays, so each
   run stores them in `play_history` (deduped by track id + played_at) and counts from there.
 - The rule, the thresholds and the cron schedule are all in `src/spotify/settings.ts`.

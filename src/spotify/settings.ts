@@ -16,6 +16,9 @@ export const RECENT_LIMIT = 50;
 export const LIKE_BATCH = 40;
 
 /** Name used in the jobs table, the status page and the webhook. */
+/** Tracks played before their details were kept: how many to look up per run. Few, because Spotify answered about 500 in a row and then none for 19 hours. */
+export const LOOKUPS_PER_RUN = 25;
+
 export const JOB_NAME = "spotify-likes";
 
 export const SCOPES = [
