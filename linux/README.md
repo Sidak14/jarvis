@@ -98,7 +98,7 @@ The Lenovo's real screen, in any browser, with no app: phone → Cloudflare Acce
 - x11vnc: `sudo apt install x11vnc`. Without it the script uses a copy unpacked in `~/.local/opt/x11vnc`, which apt does **not** update.
 - Cloudflare Zero Trust, in this order: (1) a self-hosted Access application for the hostname, allowing **only the owner's email**, browser
   rendering **off**; (2) the tunnel's public hostname: type **HTTP**, URL `127.0.0.1:6080`.
-- `screen-web.service` (`src/screen/`, noVNC) is the page: the screen, a **Keyboard** button for phones, Esc/Tab/Ctrl/Alt/arrows, Zoom and Drag.
+- `screen-web.service` (`src/screen/`, noVNC) is the page: the screen, a **Keyboard** button for phones, **Desktop** (hides the full-screen cameras, and brings them back), Esc/Tab/Ctrl/Alt/arrows, Zoom and Drag.
   On a phone one finger scrolls (with Zoom on it moves the view, and two fingers scroll), Drag makes one finger hold the mouse button, a two-finger tap is a right click. It checks the
   signature of the Access login itself (`SCREEN_ACCESS_TEAM`, `SCREEN_ACCESS_AUD` in `.env`) and refuses everything else.
 - To go back to Cloudflare's own viewer (no phone keyboard): browser rendering **VNC**, tunnel type **TCP**, URL `127.0.0.1:5900`.

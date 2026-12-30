@@ -18,7 +18,7 @@ function connect() {
   rfb.showDotCursor = true;
   rfb.focusOnClick = false; // tapping the screen must not close the keyboard
   setZoom(false);
-  rfb.addEventListener("connect", () => { msg.textContent = "Loading the screen…"; untilPicture(rfb, Date.now() + 15000); });
+  rfb.addEventListener("connect", () => { msg.textContent = "Loading the screen…"; if (matchMedia("(pointer: fine)").matches) rfb.focus(); untilPicture(rfb, Date.now() + 15000); });
   rfb.addEventListener("disconnect", () => {
     rfb = null;
     const again = document.createElement("button");
@@ -99,6 +99,23 @@ document.querySelectorAll("[data-hold]").forEach((b) =>
   }),
 );
 
+// The cameras run in Firefox's kiosk mode, which ignores Esc and has no way out. Super+D is GNOME's own "show the desktop": it hides
+// every window, full screen or not (they keep running), and the second time brings them back.
+$("desktop").addEventListener("click", () => {
+  if (!rfb) return;
+  rfb.sendKey(0xffeb, "MetaLeft", true);
+  rfb.sendKey(0x64, "KeyD");
+  rfb.sendKey(0xffeb, "MetaLeft", false);
+});
+
+// A real keyboard when neither the picture nor the text box has the cursor (a tablet's, or a computer before the first click).
+document.addEventListener("keydown", (e) => {
+  if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || (e.target !== document.body && !(e.key === "Escape" && e.target.tagName === "BUTTON"))) return;
+  if (!KEYS[e.key] && [...e.key].length !== 1) return;
+  e.preventDefault();
+  if (KEYS[e.key]) press(KEYS[e.key]); else type(e.key);
+});
+
 // ---- what one finger does: scroll. With Zoom on, it moves the view around (two fingers scroll). With Drag on, it holds the mouse
 // button down, to move a window or select text.
 const isOn = (b) => b.getAttribute("aria-pressed") === "true";
@@ -136,6 +153,6 @@ const view = window.visualViewport;
 function fit() { app.style.height = view.height + "px"; app.style.transform = `translateY(${view.offsetTop}px)`; }
 if (view) { view.addEventListener("resize", fit); view.addEventListener("scroll", fit); fit(); }
 
-// On a computer, the real keyboard works as soon as the screen is clicked.
+// On a computer the picture has the cursor from the start (see connect); clicking the picture gives it back.
 if (matchMedia("(pointer: fine)").matches) $("screen").addEventListener("mousedown", () => rfb?.focus());
 connect();
