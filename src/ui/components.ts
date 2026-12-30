@@ -147,7 +147,7 @@ export function BarList(items: { label: string; value: number; text: Part }[]): 
 }
 
 // ---- The page shell
-export type NavKey = "overview" | "expenses" | "plans" | "spotify" | "invoices" | "jobs" | "calls" | "home" | "timeline" | "dashboard";
+export type NavKey = "overview" | "expenses" | "plans" | "spotify" | "invoices" | "jobs" | "calls" | "home" | "timeline" | "dashboard" | "house";
 const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "overview", label: "Overview", href: "/" },
   { key: "expenses", label: "Expenses", href: "/expenses" },
@@ -159,6 +159,7 @@ const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "home", label: "Home Assistant", href: "/home-assistant" },
   { key: "timeline", label: "Timeline", href: "/timeline" },
   { key: "dashboard", label: "Dashboard", href: "/dashboard" },
+  { key: "house", label: "House", href: "/house" },
 ];
 
 /** Bump when dashboard.css / dashboard.js change, so browsers fetch the new files. */
@@ -176,6 +177,7 @@ const glyphs = {
   home: "M2 11l10-9 10 9M5 9v12h5v-7h4v7h5V9",
   timeline: "M4 4v16m4-14h12M8 12h8m-8 6h12",
   dashboard: "M3 4h18v13H3zM8 21h8m-4-4v4",
+  house: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5",
   more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
   filter: "M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zm6 10h4v4h-4z",
