@@ -16,7 +16,7 @@ import { calendarRoutes, plansRoutes } from "./plans/routes";
 import { triggerJob } from "./runner";
 import { spotifyRoutes } from "./spotify/routes";
 import { timelineRoutes } from "./timeline/routes";
-import { createHouseRoutes, createPublicHouseRoutes } from "./ui/house";
+import { RIJUL_HOUSE_DIR, createHouseRoutes, createPublicHouseRoutes } from "./ui/house";
 import { uiRoutes } from "./ui/routes";
 import { getWebhook } from "./webhooks";
 
@@ -93,6 +93,7 @@ app.get("/fridge", (c) => c.redirect("/dashboard")); // its old address
 app.route("/house", createHouseRoutes());
 // The walk-through alone, with no login, for sharing.
 app.route("/bypass/house", createPublicHouseRoutes());
+app.route("/bypass/rijul-house", createPublicHouseRoutes(RIJUL_HOUSE_DIR, "/bypass/rijul-house"));
 // Overview (/), /expenses, /jobs and the two dashboard asset files (src/ui/routes.ts).
 app.route("/", uiRoutes);
 

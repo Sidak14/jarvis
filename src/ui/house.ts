@@ -9,6 +9,8 @@ import { h } from "./html";
 // The 3D walk-through of the house. Its files live outside this repo (they come from a private floor plan), so they are never
 // committed. Behind dashboardAccess like every other dashboard page.
 export const HOUSE_DIR = path.join(os.homedir(), "home3d", "web", "public");
+// A second house, only ever shown at its own public link.
+export const RIJUL_HOUSE_DIR = path.join(os.homedir(), "home3d", "house2", "web", "public");
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -76,13 +78,14 @@ export function createHouseRoutes(dir = HOUSE_DIR): Hono {
   return app;
 }
 
-/** /bypass/house: the same walk-through for anyone with the link, no login. Only its own files, read-only, and never the film. */
-export function createPublicHouseRoutes(dir = HOUSE_DIR): Hono {
+/** A walk-through for anyone with the link, no login, served at `base`. Only its own files, read-only, and never the film. */
+export function createPublicHouseRoutes(dir = HOUSE_DIR, base = "/bypass/house"): Hono {
   const app = new Hono();
   app.get("/*", async (c) => {
     c.header("X-Robots-Tag", "noindex, nofollow");
-    const rest = /^\/bypass\/house(?:\/(.*))?$/.exec(new URL(c.req.url).pathname)?.[1];
-    if (rest === undefined) return c.redirect("/bypass/house/"); // the page's own links are relative, so it needs the slash
+    const { pathname } = new URL(c.req.url);
+    if (!pathname.startsWith(`${base}/`)) return c.redirect(`${base}/`); // the page's own links are relative, so it needs the slash
+    const rest = pathname.slice(base.length + 1);
     if (/\.mp4$|%/i.test(rest)) return c.text("Not found", 404);
     return sendFile(c, dir, rest);
   });

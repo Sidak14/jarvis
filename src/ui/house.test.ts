@@ -19,7 +19,15 @@ fs.writeFileSync(path.join(dir, "film.mp4"), "0123456789");
 fs.writeFileSync(path.join(base, "secret.json"), "secret");
 after(() => fs.rmSync(base, { recursive: true, force: true }));
 
-const app = new Hono().route("/house", createHouseRoutes(dir)).route("/bypass/house", createPublicHouseRoutes(dir));
+const dir2 = path.join(base, "second");
+fs.mkdirSync(dir2);
+fs.writeFileSync(path.join(dir2, "index.html"), "<p>second</p>");
+fs.writeFileSync(path.join(dir2, "film.mp4"), "no");
+
+const app = new Hono()
+  .route("/house", createHouseRoutes(dir))
+  .route("/bypass/house", createPublicHouseRoutes(dir))
+  .route("/bypass/rijul-house", createPublicHouseRoutes(dir2, "/bypass/rijul-house"));
 const local = { host: `127.0.0.1:${config.PORT}` };
 const get = (p: string, headers: Record<string, string> = local) => app.request(`http://127.0.0.1:${config.PORT}${p}`, { headers });
 
@@ -75,5 +83,16 @@ describe("house walk-through", () => {
     assert.equal((await get("/bypass/house/room.glb", { ...out, "accept-encoding": "gzip" })).headers.get("content-encoding"), "gzip");
     for (const p of ["film.mp4", "%2e%2e%2fsecret.json", "..%2fsecret.json", "room.glb.gz", "tex/", "nope.json"]) assert.equal((await get(`/bypass/house/${p}`, out)).status, 404, p);
     assert.equal((await get("/house/view/", out)).status, 403);
+  });
+  it("keeps a second house at its own link, with the same rules", async () => {
+    const out = { host: "example.com", "cf-ray": "x" };
+    const redirect = await get("/bypass/rijul-house", out);
+    assert.equal(redirect.status, 302);
+    assert.equal(redirect.headers.get("location"), "/bypass/rijul-house/");
+    const page = await get("/bypass/rijul-house/", out);
+    assert.equal(await page.text(), "<p>second</p>");
+    assert.match(page.headers.get("x-robots-tag") ?? "", /noindex/);
+    assert.equal(await (await get("/bypass/house/", out)).text(), "<p>walk</p>");
+    for (const p of ["film.mp4", "room.glb", "%2e%2e%2fsecret.json", "..%2fpublic%2findex.html"]) assert.equal((await get(`/bypass/rijul-house/${p}`, out)).status, 404, p);
   });
 });
