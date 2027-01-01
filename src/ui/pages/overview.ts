@@ -115,6 +115,8 @@ export function overviewPage(vm: Overview, now: Date): string {
     <div class="overview-columns">${activity(vm,now)}
     <section id="services"><div class="spread"><h2>Services</h2><a href="/jobs">Jobs ${Icon("arrow")}</a></div>
       <div class="list-panel">${vm.modules.map(m => service(m,now))}</div></section></div>
+    <section id="house"><div class="spread"><h2>House</h2><a href="/house">Walk through ${Icon("arrow")}</a></div>
+      <a href="/house" class="tile"><span class="tile-label">3D walk-through</span><span class="tile-value">Kitchen, dining and living</span><span class="tile-sub">Look around in the browser</span></a></section>
     <section><h2>System</h2><div class="system-stats">${[1,3,4,5].map(i => {
       const t = vm.tiles[i];
       return h`<a href="${t.href}" class="tile tile-${t.state}"><span class="tile-label">${t.label}</span><span class="tile-value">${t.value}</span><span class="tile-sub">${t.sub}</span></a>`;
