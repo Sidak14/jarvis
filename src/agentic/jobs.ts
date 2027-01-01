@@ -6,6 +6,7 @@ import path from "node:path";
 import type Database from "better-sqlite3";
 import { browseArgs } from "./browse";
 import { AGENT_SYSTEM } from "./run";
+import { hookSettings } from "../card/guard";
 
 // Claude Code jobs that outlive the server. Each job is `claude -p` started in its own process group with its output going to a
 // file (data/agent-jobs/<id>.jsonl), so restarting Jarvis does not kill it: on startup a job that is still running is watched
@@ -199,7 +200,7 @@ export class AgentJobs {
     const id = Number(info.lastInsertRowid);
     const out = path.join(this.o.dir, `${id}.jsonl`);
     const prompt = (s.prompt ?? s.task).slice(0, 8000);
-    const args = browse ? browseArgs(prompt, this.o.browser!, browse === 2) : ["-p", prompt, "--dangerously-skip-permissions", "--append-system-prompt", AGENT_SYSTEM, "--output-format", "stream-json", "--verbose"];
+    const args = browse ? browseArgs(prompt, this.o.browser!, browse === 2) : ["-p", prompt, "--dangerously-skip-permissions", "--settings", hookSettings(), "--append-system-prompt", AGENT_SYSTEM, "--output-format", "stream-json", "--verbose"];
     if (s.resume) args.push("--resume", s.resume);
     let proc: Proc;
     try {

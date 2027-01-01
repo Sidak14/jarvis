@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { maskCards } from "../card/mask";
 import { config } from "../config";
 import { AiCapError, LlmError, type Llm } from "../ai/llm";
 import { LlmJsonError } from "../ai/json";
@@ -104,7 +105,7 @@ export async function handleUpdate(deps: BotDeps, raw: unknown): Promise<void> {
     await deps.print.onFile(message);
     return;
   }
-  const text = (message.text ?? "").trim();
+  const text = maskCards((message.text ?? "").trim());
   if (!text) return; // stickers and so on: nothing to do
 
   if (text.length > MAX_INCOMING_CHARS) {

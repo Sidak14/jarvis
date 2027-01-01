@@ -365,6 +365,23 @@ step, no framework, no external fonts, scripts or analytics. Times are Australia
   tagged `invoices`, `plans`, `categorising` or `log`; spend from before tagging shows as "earlier or untagged".
 - **Changing the CSS or JS:** bump `ASSET_VERSION` in `src/ui/components.ts` so browsers fetch the new file.
 
+## Paying with a saved card (`src/card/`, `extension/card-filler/`)
+
+Jarvis shops in its own Chrome and pays with one saved virtual card. The model never sees the number.
+
+- **Save it** in a terminal on the Jarvis computer: `node ~/jarvis/dist/card/cli.js save` (also `delete`, `status`). It is kept in
+  `~/.config/jarvis-pay/card.json` (mode 600, not encrypted): not in the project, the database or the backup email.
+- **Set up once:** `node dist/card/cli.js install [extension folder]`, then load the folder it prints at `chrome://extensions` in Jarvis's Chrome.
+- **Each payment** (`card_pay`) needs a yes on Telegram, or the passphrase on a call, every time. A new shop is asked about separately.
+  `card_result` records how it ended and sends it to Telegram (`card_purchases`).
+- **Limits:** $100 a day and $500 a month (Voice settings). Anything not known to have failed counts.
+- **Filling:** Chrome starts `host.ts`, which takes each approval once, within 2 minutes. The extension fills only a page on the approved site (or a
+  known payment company, `PAYMENT_SITES`) that shows the approved total. Until the result is in, browser tools that could read the boxes are refused.
+- **Masking:** card numbers said or typed by accident are blanked before Jarvis keeps them or the model sees them. Vapi and Telegram still have them.
+- **What it can't stop:** a computer job has a full shell as the same user. `guard.ts` blocks the plain ways to the card file, not a determined
+  one. The card's own limit and small balance are the real protection.
+- **Tests:** `npm test`, and `node tools/card-e2e.cjs` (real Chrome, throwaway profile, fake card and shops).
+
 ## Monthly backup of what is not on GitHub (`src/backup/`, job `backup`)
 
 On the **1st of every month at 3 am Sydney time** (or "Run now" on the Jobs page) Jarvis makes **one** `jarvis-backup-<date>.tar.gz` (about 8 MB):

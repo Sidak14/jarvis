@@ -112,7 +112,7 @@ export function createGate(deps: Omit<EngineDeps, "gateway" | "tools" | "systemP
   /** Runs the parked tool. Its result is what he hears, unless it was written for the model (then c.carryOn holds it). */
   async function finish(c: Conversation, p: Pending, ctx: ToolContext, how: string): Promise<string> {
     if (p.tool.working && !p.tool.forModel) ctx.say?.(p.tool.working);
-    const result = await execute(p.tool, p.args, ctx);
+    const result = await execute(p.tool, p.args, { ...ctx, approved: true });
     if (p.tool.forModel) c.carryOn = `(He ${how}. ${p.tool.name} has now run, do not call it again for this. What it returned, for you and not to be read out: ${result})`;
     else remember(c, `(${how})`, result);
     return result;
@@ -189,7 +189,7 @@ export function createGate(deps: Omit<EngineDeps, "gateway" | "tools" | "systemP
   async function runTool(c: Conversation, tool: AgentTool, args: unknown, ctx: ToolContext): Promise<string> {
     const checked = tool.gateFor ? tool.schema.safeParse(args ?? {}) : null;
     const needs = checked?.success ? tool.gateFor!(checked.data as never, ctx) : tool.gate;
-    if (needs === "free" || (c.verified && ctx.channel === "voice" && !c.locked)) return execute(tool, args, ctx);
+    if (needs === "free" || (c.verified && ctx.channel === "voice" && !c.locked && !tool.everyTime)) return execute(tool, args, ctx);
     const gate = needs === "passphrase" || deps.confirmWith(ctx.channel) === "passphrase" ? "passphrase" : "yes";
     const parsed = tool.schema.safeParse(args);
     if (!parsed.success) return "That request wasn't in the right form.";

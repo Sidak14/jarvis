@@ -21,6 +21,12 @@ import { createMaps } from "./maps";
 import { sharedAcQueue } from "../fridge/ac-shared";
 import { createWebSearch } from "./web";
 import { buildAgentTools } from "./tools";
+import { filler } from "../card/bridge";
+import { refuse } from "../card/guard";
+import { maskCards } from "../card/mask";
+import { cardSaved } from "../card/store";
+import { cardTools } from "../card/tools";
+import { settings } from "../settings";
 import type { Channel } from "./types";
 import { AgentJobs, type JobRow } from "../agentic/jobs";
 import { LiveCalls } from "../voice/live";
@@ -102,6 +108,11 @@ const tools = buildAgentTools({
   live: liveCalls,
 });
 
+// Paying needs the browser, which only the SDK engine has.
+if (config.ASSISTANT_ENGINE === "sdk" && config.BROWSER_DEVICE_ID) {
+  tools.push(...cardTools({ db, filler, saved: cardSaved, limits: () => ({ day: settings.num("card.daily_limit"), month: settings.num("card.monthly_limit") }), notify: (text) => notify(text) }));
+}
+
 const rules = {
   tools,
   systemPrompt: buildSystemPrompt,
@@ -130,6 +141,7 @@ const sdk =
     ? createSdkEngine({
         ...rules,
         query: sdkQuery,
+        refuse,
         mcpServer: sdkMcpServer,
         model: config.ASSISTANT_MODEL,
         voiceModel: config.ASSISTANT_VOICE_MODEL,
@@ -180,7 +192,7 @@ export const assistant: Assistant | null = engine
       async reply(key, channel, text, onProgress, extra, onText) {
         const c = conversation(key, channel);
         try {
-          return await engine.respond(c, text, channel, onProgress, extra, onText);
+          return await engine.respond(c, maskCards(text, channel === "voice"), channel, onProgress, extra, onText);
         } catch (err) {
           console.error(`[assistant] failed: ${(err as Error).message}`);
           if (err instanceof AiCapError) return "I've reached my AI usage limit for now, so I can't think any more until it resets.";
@@ -190,7 +202,7 @@ export const assistant: Assistant | null = engine
           if (key.startsWith("task-")) forget(key); // a background job is one message: don't keep its process
         }
       },
-      heard: (key, channel, him, jarvis) => void conversation(key, channel).history.push({ role: "user", content: him }, { role: "assistant", content: jarvis }),
+      heard: (key, channel, him, jarvis) => void conversation(key, channel).history.push({ role: "user", content: maskCards(him, channel === "voice") }, { role: "assistant", content: jarvis }),
       warm: (key, channel) => {
         try {
           sdk?.warm(conversation(key, channel), channel);
