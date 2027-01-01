@@ -71,6 +71,8 @@ export const DEFS: Record<string, Def> = {
 
   // ---- Voice
   "voice.monthly_cap_usd": num("voice", "Monthly voice limit", "At 100% no outbound calls and the phone tools refuse (Telegram warns at 80%).", () => config.VOICE_MONTHLY_CAP_USD, 1, 1000, { unit: "US$" }),
+  "card.daily_limit": num("voice", "Jarvis card: limit a day", "Jarvis won't pay more than this in a day with the saved card.", 100, 0, 1000, { unit: "$" }),
+  "card.monthly_limit": num("voice", "Jarvis card: limit a month", "The same, for a calendar month.", 500, 0, 5000, { unit: "$" }),
   "voice.garage_open_seconds": num("voice", "Phone me when the garage has been open", "Jarvis rings once the door has been open this long.", 600, 10, 86400, { unit: "seconds", int: true }),
   "voice.min_gap_minutes": num("voice", "Gap between alert calls", "At least this long between two calls about the same thing.", 30, 1, 1440, { unit: "minutes", int: true }),
   "voice.max_calls_per_day": num("voice", "Alert calls a day", "For each kind of alert.", 3, 1, 50, { int: true }),

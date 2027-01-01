@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { createExpenseTables } from "./expenses/schema";
 import { createWatchTables } from "./watch/store";
 import { createCallbackTables, upgradeCallbackTables } from "./callback/store";
+import { createCardTables } from "./card/purchases";
 import { createFriendTables } from "./friends/store";
 import { createGmailTables } from "./gmail/schema";
 import { createGymTables } from "./gym/gym";
@@ -81,6 +82,7 @@ export function createAllTables(db: Database.Database): void {
   createCallbackTables(db);
   upgradeCallbackTables(db);
   createWatchTables(db);
+  createCardTables(db);
   createVoiceTables(db);
   createSettingsTables(db);
   createGymTables(db);

@@ -1,4 +1,5 @@
 import { spokenName } from "./spoken";
+import { maskCards } from "../card/mask";
 import { takeOpening } from "../callback/store";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { settings } from "../settings";
@@ -133,7 +134,8 @@ export function createVoiceApp(deps: VoiceDeps): Hono {
     if (budget(deps.db, now(), cap()).level === "capped") return done(LIMIT_MESSAGE);
     if (!deps.assistant) return done("My assistant isn't set up yet.");
     const last = [...body.messages].reverse().find((m) => m.role === "user");
-    const said = typeof last?.content === "string" ? last.content : Array.isArray(last?.content) ? (last.content as { text?: string }[]).map((p) => p.text ?? "").join(" ") : "";
+    const heard = typeof last?.content === "string" ? last.content : Array.isArray(last?.content) ? (last.content as { text?: string }[]).map((p) => p.text ?? "").join(" ") : "";
+    const said = maskCards(heard, true); // a card number said by accident goes no further
     if (!said.trim()) return done("Sorry, I didn't catch that.");
     deps.live?.noteControlUrl(call.id, controlUrlOf(body.call));
     // A computer job he is following live: what he says goes to it (or stops it, or turns it into a call-back).

@@ -30,6 +30,8 @@ export interface SdkDeps extends Omit<EngineDeps, "gateway"> {
   turnLimitMs?: number;
   /** On a call: how long it may be silent before saying what it is doing, and then before each further update. */
   quietMs?: { first: number; next: number };
+  /** Why a tool may not run now, or null (the saved card, card/guard.ts). */
+  refuse?: (name: string, input: unknown) => string | null;
   /** Is this web address a public page? Injected by tests. */
   publicUrl?: (url: unknown) => Promise<boolean>;
 }
@@ -165,6 +167,8 @@ export function createSdkEngine(deps: SdkDeps) {
     };
     const beforeTool: HookCallback = async (input) => {
       const name = (input as { tool_name?: string }).tool_name ?? "";
+      const no = deps.refuse?.(name, (input as { tool_input?: unknown }).tool_input);
+      if (no) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: no } };
       const own = name.startsWith(MCP) ? byName.get(name.slice(MCP.length)) : undefined;
       const onComputer = name.startsWith(CHROME) || (SHELL_TOOLS.includes(name) && name !== "WebSearch");
       // Reading a public page shows nothing of his, so it needs no passphrase; anything on this computer or his network does.

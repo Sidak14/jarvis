@@ -21,6 +21,8 @@ export interface AgentTool {
   working?: string;
   /** What run() returns is a note for the model ("tell him..."), not words to say to him. */
   forModel?: boolean;
+  /** On a call, ask for the passphrase each time, even if it was given earlier on the call (spending money). */
+  everyTime?: boolean;
   /** When how much it needs depends on what is asked. Default: `gate`. */
   gateFor?: (args: never, ctx: ToolContext) => Gate;
 }
@@ -32,6 +34,8 @@ export interface ToolContext {
   callId?: string;
   /** It is surely him: his own Telegram chat, or a call on which the passphrase was given. */
   trusted?: boolean;
+  /** He has just agreed to exactly this (a yes, or the passphrase). Set only by engine.ts when it runs a parked tool. */
+  approved?: boolean;
   /** Say something now, before the tool has finished (a progress note). Only used on calls. */
   say?: (text: string) => void;
 }
