@@ -11,6 +11,7 @@ Personal assistant server: Hono + better-sqlite3 + croner + zod, TypeScript on N
 - `src/jobs/` job definitions. `heartbeat` runs every 5 minutes.
 - `src/app.ts` routes. `src/server.ts` entry point, binds to `127.0.0.1:8080` only.
 - `launchd/` the old Mac service plist (no longer used). `linux/` the Ubuntu setup: systemd units, `setup-ubuntu.sh`, and the move guide (`linux/README.md`).
+- `docs/house-walkthrough-guide.md` how the 3D house walk-throughs were made: steps, times, costs and pitfalls.
 
 ## Setup
 
