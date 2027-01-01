@@ -59,7 +59,10 @@ function instant(date: string, time: string): Date {
 export function eventTimes(p: Plan): { start: Date; end: Date } | null {
   if (!p.date || !p.start_time) return null;
   const start = instant(p.date, p.start_time);
-  const end = p.end_time ? instant(p.date, p.end_time) : new Date(start.getTime() + settings.num("plans.default_event_hours") * 3_600_000);
+  // An end before the start is after midnight ("5pm till 2am"): it belongs to the next day.
+  const [y, m, d] = p.date.split("-").map(Number);
+  const [eh, em] = (p.end_time ?? "0:0").split(":").map(Number);
+  const end = p.end_time ? zonedTime(y, m, d + (p.end_time < p.start_time ? 1 : 0), eh * 60 + em) : new Date(start.getTime() + settings.num("plans.default_event_hours") * 3_600_000);
   return { start, end: end > start ? end : new Date(start.getTime() + settings.num("plans.default_event_hours") * 3_600_000) };
 }
 /** "Sat 14 Nov, 7:00pm" (or just the day when there is no time). */

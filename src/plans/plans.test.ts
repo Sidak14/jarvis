@@ -144,6 +144,14 @@ describe("relative dates in Sydney time", () => {
     assert.equal(at("2026-11-14", "19:00").end.toISOString(), "2026-11-14T10:00:00.000Z", "2 hours by default");
   });
 
+  it("an end time before the start is after midnight, so it is on the next day", () => {
+    const at = (date: string, start_time: string, end_time: string) => { const t = eventTimes({ date, start_time, end_time } as Plan)!; return [t.start.toISOString(), t.end.toISOString()]; };
+    assert.deepEqual(at("2026-11-14", "17:00", "02:00"), ["2026-11-14T06:00:00.000Z", "2026-11-14T15:00:00.000Z"]);
+    assert.deepEqual(at("2026-12-31", "21:00", "01:00"), ["2026-12-31T10:00:00.000Z", "2026-12-31T14:00:00.000Z"], "over the new year");
+    assert.deepEqual(at("2026-10-03", "19:00", "04:00"), ["2026-10-03T09:00:00.000Z", "2026-10-03T17:00:00.000Z"], "daylight saving starts that night");
+    assert.deepEqual(at("2026-11-14", "17:00", "19:30"), ["2026-11-14T06:00:00.000Z", "2026-11-14T08:30:00.000Z"], "same day stays the same day");
+  });
+
   it("checks dates the model gives: real days, not too far back or ahead", () => {
     assert.equal(checkDate("2026-11-14", NOW), "2026-11-14");
     assert.equal(checkDate("2026-11-29", NOW), "2026-11-29");
